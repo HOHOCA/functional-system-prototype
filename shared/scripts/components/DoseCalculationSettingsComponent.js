@@ -1,15 +1,8 @@
-// 剂量计算设置（公共弹窗）。质子可带上当前扫描机的 SPR 曲线，默认为空、非必选。
-// 剂量计算算法为 Monte Carlo 时 SPR 置灰并显示空，其他算法才可选择。
+// 剂量计算设置（公共弹窗）。
 class DoseCalculationSettingsComponent {
     constructor(options = {}) {
         this.options = {
             mountContainer: document.body,
-            showSpr: true,
-            scannerId: 'ge',
-            curves: [
-                { id: 'se', name: '单能' },
-                { id: 'de', name: '双能' }
-            ],
             onConfirm: null,
             onCancel: null,
             ...options
@@ -17,7 +10,6 @@ class DoseCalculationSettingsComponent {
         this.settings = {
             algorithm: 'Monte Carlo',
             doseType: 'Dose-to-water',
-            sprCurveId: '',
             uncertaintyMode: 'particles',
             uncertaintyPercent: '2.00',
             particleMantissa: '1.0',
@@ -102,7 +94,6 @@ class DoseCalculationSettingsComponent {
                 margin-right: 12px;
                 color: #f0f0f0;
             }
-            .dcs-row.is-disabled .dcs-label { color: #777; }
             .dcs-field { flex: 1; min-width: 0; }
             .dcs-select, .dcs-input {
                 height: 30px;
@@ -213,26 +204,6 @@ class DoseCalculationSettingsComponent {
         document.head.appendChild(style);
     }
 
-    esc(text) {
-        return String(text == null ? '' : text)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/"/g, '&quot;');
-    }
-
-    scannerCurves() {
-        const scannerId = this.options.scannerId || 'ge';
-        try {
-            const raw = localStorage.getItem('manteia-proton-ct-spr');
-            if (raw) {
-                const list = JSON.parse(raw);
-                const machine = Array.isArray(list) ? list.find((m) => m.id === scannerId) : null;
-                if (machine) return machine.curves || [];
-            }
-        } catch (err) { /* 没有目录时用调用方给的曲线 */ }
-        return this.options.curves || [];
-    }
-
     figureSvg() {
         return `
             <svg viewBox="0 0 240 250" aria-hidden="true">
@@ -259,12 +230,6 @@ class DoseCalculationSettingsComponent {
     }
 
     render() {
-        const sprRow = this.options.showSpr === false ? '' : `
-            <div class="dcs-row" id="dcsSprRow">
-                <div class="dcs-label">SPR曲线</div>
-                <div class="dcs-field"><select class="dcs-select" id="dcsSpr"></select></div>
-            </div>
-        `;
         this.modalEl = document.createElement('div');
         this.modalEl.className = 'dcs-mask';
         this.modalEl.innerHTML = `
@@ -292,7 +257,6 @@ class DoseCalculationSettingsComponent {
                             </select>
                         </div>
                     </div>
-                    ${sprRow}
                     <div class="dcs-row">
                         <div class="dcs-label">剂量计算不确定性</div>
                         <div class="dcs-field">
@@ -352,13 +316,6 @@ class DoseCalculationSettingsComponent {
         this.modalEl.querySelectorAll('input[name="dcsUncertainty"]').forEach((input) => {
             input.addEventListener('change', () => this.syncUncertainty());
         });
-        this.modalEl.querySelector('#dcsAlgorithm').addEventListener('change', () => this.syncSpr());
-        const spr = this.modalEl.querySelector('#dcsSpr');
-        if (spr) {
-            spr.addEventListener('change', () => {
-                if (!spr.disabled) this._sprDraft = spr.value;
-            });
-        }
         this.modalEl.querySelector('#dcsGrid').addEventListener('change', () => this.syncGrid());
         this.modalEl.querySelector('#dcsUniform').addEventListener('change', () => this.syncGrid());
         ['#dcsRl', '#dcsIs', '#dcsPa'].forEach((id) => {
@@ -371,17 +328,6 @@ class DoseCalculationSettingsComponent {
         const q = (id) => this.modalEl.querySelector(id);
         q('#dcsAlgorithm').value = s.algorithm;
         q('#dcsDoseType').value = s.doseType;
-        if (this.options.showSpr !== false) {
-            const curves = this.scannerCurves();
-            const known = curves.some((c) => c.id === s.sprCurveId);
-            if (!known) s.sprCurveId = '';
-            q('#dcsSpr').innerHTML = '<option value=""></option>' + curves.map((c) => {
-                return '<option value="' + this.esc(c.id) + '">' + this.esc(c.name) + '</option>';
-            }).join('');
-            this._sprDraft = s.sprCurveId || '';
-            q('#dcsSpr').value = this._sprDraft;
-        }
-        this.syncSpr();
         this.modalEl.querySelectorAll('input[name="dcsUncertainty"]').forEach((input) => {
             input.checked = input.value === s.uncertaintyMode;
         });
@@ -395,24 +341,6 @@ class DoseCalculationSettingsComponent {
         q('#dcsUniform').checked = !!s.uniformGrid;
         this.syncUncertainty();
         this.syncGrid();
-    }
-
-    syncSpr() {
-        const spr = this.modalEl.querySelector('#dcsSpr');
-        if (!spr) return;
-        const monteCarlo = this.modalEl.querySelector('#dcsAlgorithm').value === 'Monte Carlo';
-        const row = spr.closest('.dcs-row');
-        if (monteCarlo) {
-            if (spr.value) this._sprDraft = spr.value;
-            spr.value = '';
-            spr.disabled = true;
-            if (row) row.classList.add('is-disabled');
-            return;
-        }
-        spr.disabled = false;
-        if (row) row.classList.remove('is-disabled');
-        const draft = this._sprDraft || '';
-        spr.value = [...spr.options].some((option) => option.value === draft) ? draft : '';
     }
 
     syncUncertainty() {
@@ -470,11 +398,9 @@ class DoseCalculationSettingsComponent {
     confirm() {
         const q = (id) => this.modalEl.querySelector(id);
         const uncertainty = this.modalEl.querySelector('input[name="dcsUncertainty"]:checked');
-        const spr = q('#dcsSpr');
         this.settings = {
             algorithm: q('#dcsAlgorithm').value,
             doseType: q('#dcsDoseType').value,
-            sprCurveId: spr && !spr.disabled ? spr.value : '',
             uncertaintyMode: uncertainty ? uncertainty.value : 'particles',
             uncertaintyPercent: q('#dcsPercent').value,
             particleMantissa: q('#dcsMantissa').value,

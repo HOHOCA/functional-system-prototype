@@ -999,7 +999,6 @@ class ComponentGallery {
                         componentContainer.style.minHeight = '760px';
                         instance = new DoseCalculationSettingsComponent({
                             mountContainer: componentContainer,
-                            showSpr: true,
                             onConfirm: (data) => console.log('Dose calculation settings:', data),
                             onCancel: () => console.log('Cancel dose calculation settings')
                         });

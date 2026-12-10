@@ -300,7 +300,7 @@ const COMPONENTS_CONFIG = {
             id: 'dose-calculation-settings',
             name: 'DoseCalculationSettings',
             displayName: '剂量计算设置',
-            description: '公共剂量计算设置：算法、剂量类型、不确定性、剂量网格；质子可选择扫描机 SPR 曲线',
+            description: '公共剂量计算设置：算法、剂量类型、不确定性、剂量网格',
             className: 'DoseCalculationSettingsComponent',
             filePath: '../shared/scripts/components/DoseCalculationSettingsComponent.js'
         },
@@ -365,7 +365,7 @@ const COMPONENTS_CONFIG = {
             id: 'proton-create-plan',
             name: 'ProtonCreatePlan',
             displayName: '质子-新建计划',
-            description: '新建计划弹窗：计划基本信息 + 射束组信息 + 目标剂量/靶区',
+            description: '新建计划弹窗：计划基本信息（含可选 SPR 曲线）+ 射束组信息 + 目标剂量/靶区',
             className: 'ProtonCreatePlanComponent',
             filePath: '../proton-client/scripts/ProtonCreatePlanComponent.js'
         },

@@ -2,6 +2,11 @@ class ProtonCreatePlanComponent {
     constructor(options = {}) {
         this.options = {
             mountContainer: document.body,
+            scannerId: 'ge',
+            curves: [
+                { id: 'se', name: '单能' },
+                { id: 'de', name: '双能' }
+            ],
             onConfirm: null,
             onCancel: null,
             defaultValues: null,
@@ -404,6 +409,7 @@ class ProtonCreatePlanComponent {
             planImage: 'CT 1',
             structure: 'RTSTRUCT 1',
             patientPosition: 'Head First-Supine',
+            sprCurveId: '',
             planDescription: '',
 
             groupName: 'Group 1',
@@ -486,6 +492,14 @@ class ProtonCreatePlanComponent {
                                 <div class="pcp-label required">患者摆位</div>
                                 <select class="pcp-control" id="pcpPatientPosition" disabled>
                                     ${this.renderOptions(['Head First-Supine', 'Head First-Prone', 'Feet First-Supine', 'Feet First-Prone'], values.patientPosition)}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="pcp-form-row">
+                            <div class="pcp-cell">
+                                <div class="pcp-label">SPR曲线</div>
+                                <select class="pcp-control" id="pcpSpr">
+                                    ${this.renderSprOptions(values.sprCurveId)}
                                 </select>
                             </div>
                         </div>
@@ -773,6 +787,7 @@ class ProtonCreatePlanComponent {
                 image: planImage,
                 structure,
                 patientPosition,
+                sprCurveId: v('pcpSpr'),
                 description: v('pcpPlanDescription')
             },
             group: {
@@ -816,6 +831,33 @@ class ProtonCreatePlanComponent {
 
     destroy() {
         this.hide();
+    }
+
+    sprCurves() {
+        const scannerId = this.options.scannerId || 'ge';
+        try {
+            const raw = localStorage.getItem('manteia-proton-ct-spr');
+            if (raw) {
+                const list = JSON.parse(raw);
+                const machine = Array.isArray(list) ? list.find((m) => m.id === scannerId) : null;
+                if (machine) return machine.curves || [];
+            }
+        } catch (err) { /* 没有目录时用内置的单能/双能 */ }
+        return this.options.curves || [];
+    }
+
+    renderSprOptions(selected) {
+        const sel = String(selected ?? '');
+        const curves = this.sprCurves();
+        const known = curves.some((curve) => String(curve.id) === sel);
+        const current = known ? sel : '';
+        const blank = `<option value="" ${current === '' ? 'selected' : ''}></option>`;
+        const rest = curves.map((curve) => {
+            const id = String(curve.id ?? '');
+            const isSel = id === current ? 'selected' : '';
+            return `<option value="${this.escapeAttr(id)}" ${isSel}>${this.escapeHtml(curve.name || '')}</option>`;
+        }).join('');
+        return blank + rest;
     }
 
     renderOptions(options, selected) {

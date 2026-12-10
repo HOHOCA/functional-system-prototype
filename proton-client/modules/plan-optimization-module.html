@@ -891,8 +891,6 @@
                             if (!doseCalculationSettingsModal) {
                                 doseCalculationSettingsModal = new DoseCalculationSettingsComponent({
                                     mountContainer: document.body,
-                                    showSpr: true,
-                                    scannerId: 'ge',
                                     onConfirm: (data) => console.log('Dose calculation settings:', data),
                                     onCancel: () => console.log('Cancel dose calculation settings')
                                 });

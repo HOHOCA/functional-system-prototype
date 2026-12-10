@@ -1630,7 +1630,7 @@
                 curves: (m.sprCurves || []).map((c) => ({ id: c.id, name: c.name }))
             }));
             localStorage.setItem('manteia-proton-ct-spr', JSON.stringify(catalog));
-        } catch (err) { /* 原型目录写不进去时，优化设置仍使用内置的单能/双能 */ }
+        } catch (err) { /* 原型目录写不进去时，新建计划仍使用内置的单能/双能 */ }
     }
 
     function sprCurvesError(curves) {
