@@ -547,6 +547,7 @@
     <script src="../../shared/scripts/components/PlanLibraryComponent.js"></script>
     <script src="../scripts/ProtonRobustnessSettingsComponent.js"></script>
     <script src="../scripts/ProtonOptimizationSettingsComponent.js"></script>
+    <script src="../../shared/scripts/components/DoseCalculationSettingsComponent.js"></script>
     <script src="../scripts/LETComponent.js"></script>
     <script src="../scripts/LETdStatisticsComponent.js"></script>
 
@@ -565,6 +566,7 @@
         let planLibraryModal = null;
         let protonRobustnessSettingsModal = null;
         let protonOptimizationSettingsModal = null;
+        let doseCalculationSettingsModal = null;
 
         let leftAxialViewComponent = null;
         let leftSagittalViewComponent = null;
@@ -869,6 +871,7 @@
                     { id: 'cancel-optimization', icon: 'fas fa-stop', label: '取消优化', tooltip: '取消优化', category: '常规' },
                     { id: 'robust-settings', icon: 'fas fa-shield-alt', label: '鲁棒性设置', tooltip: '鲁棒性设置', category: '常规' },
                     { id: 'optimization-settings', icon: 'fas fa-cog', label: '优化设置', tooltip: '优化设置', category: '常规' },
+                    { id: 'dose-calculation-settings', icon: 'fas fa-sliders-h', label: '剂量计算设置', tooltip: '剂量计算设置', category: '常规' },
                     { id: 'dose-calculation', icon: 'fas fa-calculator', label: '剂量计算', tooltip: '剂量计算', category: '常规' },
                     { id: 'dose-scaling', icon: 'fas fa-sliders-h', label: '剂量缩放', tooltip: '剂量缩放', category: '常规' },
                     { id: 'plan-library', icon: 'fas fa-book', label: '计划库', tooltip: '计划库', category: '常规' }
@@ -880,6 +883,25 @@
                     moduleId: 'plan-optimization-v2',
                     onToolClick: (toolId) => {
                         console.log('计划优化工具点击:', toolId);
+                        if (toolId === 'dose-calculation-settings') {
+                            if (typeof DoseCalculationSettingsComponent === 'undefined') {
+                                console.error('DoseCalculationSettingsComponent 未加载，无法打开“剂量计算设置”弹窗');
+                                return;
+                            }
+                            if (!doseCalculationSettingsModal) {
+                                doseCalculationSettingsModal = new DoseCalculationSettingsComponent({
+                                    mountContainer: document.body,
+                                    showSpr: true,
+                                    scannerId: 'ge',
+                                    onConfirm: (data) => console.log('Dose calculation settings:', data),
+                                    onCancel: () => console.log('Cancel dose calculation settings')
+                                });
+                            }
+                            if (typeof doseCalculationSettingsModal.show === 'function') {
+                                doseCalculationSettingsModal.show();
+                            }
+                            return;
+                        }
                         if (toolId === 'optimization-settings') {
                             if (typeof ProtonOptimizationSettingsComponent === 'undefined') {
                                 console.error('ProtonOptimizationSettingsComponent 未加载，无法打开“优化设置”弹窗');
@@ -888,7 +910,6 @@
                             if (!protonOptimizationSettingsModal) {
                                 protonOptimizationSettingsModal = new ProtonOptimizationSettingsComponent({
                                     mountContainer: document.body,
-                                    scannerId: 'ge',
                                     onConfirm: (data) => console.log('Proton optimization settings:', data),
                                     onCancel: () => console.log('Cancel proton optimization settings')
                                 });

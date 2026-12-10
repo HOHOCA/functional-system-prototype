@@ -297,6 +297,14 @@ const COMPONENTS_CONFIG = {
             filePath: '../shared/scripts/components/PlanLibraryComponent.js'
         },
         {
+            id: 'dose-calculation-settings',
+            name: 'DoseCalculationSettings',
+            displayName: '剂量计算设置',
+            description: '公共剂量计算设置：算法、剂量类型、不确定性、剂量网格；质子可选择扫描机 SPR 曲线',
+            className: 'DoseCalculationSettingsComponent',
+            filePath: '../shared/scripts/components/DoseCalculationSettingsComponent.js'
+        },
+        {
             id: 'import-legacy-modal',
             name: 'ImportLegacyModal',
             displayName: '导入（旧版）',
@@ -470,7 +478,7 @@ const COMPONENTS_CONFIG = {
             id: 'proton-optimization-settings',
             name: 'ProtonOptimizationSettings',
             displayName: '质子-优化设置',
-            description: '质子优化设置：迭代与束斑约束、LET、剂量类型、算法，以及可选的扫描机 SPR 曲线',
+            description: '质子优化设置：迭代与束斑约束、LET、剂量类型和算法',
             className: 'ProtonOptimizationSettingsComponent',
             filePath: '../proton-client/scripts/ProtonOptimizationSettingsComponent.js'
         }

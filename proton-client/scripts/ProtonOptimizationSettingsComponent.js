@@ -1,13 +1,8 @@
-// 质子优化设置：迭代与束斑约束、LET、剂量类型、算法，以及可选的扫描机 SPR 曲线。
+// 质子优化设置：迭代与束斑约束、LET、剂量类型和算法。
 class ProtonOptimizationSettingsComponent {
     constructor(options = {}) {
         this.options = {
             mountContainer: document.body,
-            scannerId: 'ge',
-            curves: [
-                { id: 'se', name: '单能' },
-                { id: 'de', name: '双能' }
-            ],
             onConfirm: null,
             onCancel: null,
             ...options
@@ -20,7 +15,6 @@ class ProtonOptimizationSettingsComponent {
             letOpt: 'off',
             doseType: 'Dose-to-water',
             algorithm: 'PB',
-            sprCurveId: '',
             uncertaintyMode: 'percent',
             uncertaintyPercent: '0',
             particleCount: ''
@@ -187,26 +181,6 @@ class ProtonOptimizationSettingsComponent {
         document.head.appendChild(style);
     }
 
-    esc(text) {
-        return String(text == null ? '' : text)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/"/g, '&quot;');
-    }
-
-    scannerCurves() {
-        const scannerId = this.options.scannerId || 'ge';
-        try {
-            const raw = localStorage.getItem('manteia-proton-ct-spr');
-            if (raw) {
-                const list = JSON.parse(raw);
-                const machine = Array.isArray(list) ? list.find((m) => m.id === scannerId) : null;
-                if (machine) return machine.curves || [];
-            }
-        } catch (err) { /* 没有目录时用调用方给的曲线 */ }
-        return this.options.curves || [];
-    }
-
     render() {
         this.modalEl = document.createElement('div');
         this.modalEl.className = 'pos-mask';
@@ -267,12 +241,6 @@ class ProtonOptimizationSettingsComponent {
                             </select>
                         </div>
                     </div>
-                    <div class="pos-row">
-                        <div class="pos-label">SPR曲线</div>
-                        <div class="pos-field">
-                            <select class="pos-select" id="posSpr"></select>
-                        </div>
-                    </div>
                     <div class="pos-section">剂量计算不确定性</div>
                     <div class="pos-uncertainty">
                         <label class="pos-radio">
@@ -320,13 +288,6 @@ class ProtonOptimizationSettingsComponent {
         });
         q('#posDoseType').value = s.doseType;
         q('#posAlgorithm').value = s.algorithm;
-        const curves = this.scannerCurves();
-        const known = curves.some((c) => c.id === s.sprCurveId);
-        if (!known) s.sprCurveId = '';
-        q('#posSpr').innerHTML = '<option value=""></option>' + curves.map((c) => {
-            return '<option value="' + this.esc(c.id) + '">' + this.esc(c.name) + '</option>';
-        }).join('');
-        q('#posSpr').value = s.sprCurveId;
         this.modalEl.querySelectorAll('input[name="posUncertainty"]').forEach((input) => {
             input.checked = input.value === s.uncertaintyMode;
         });
@@ -378,7 +339,6 @@ class ProtonOptimizationSettingsComponent {
             letOpt: letInput ? letInput.value : 'off',
             doseType: q('#posDoseType').value,
             algorithm: q('#posAlgorithm').value,
-            sprCurveId: q('#posSpr').value,
             uncertaintyMode: uncertainty ? uncertainty.value : 'percent',
             uncertaintyPercent: q('#posUncertainty').value,
             particleCount: q('#posParticles').value

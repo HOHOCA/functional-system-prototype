@@ -993,6 +993,22 @@ class ComponentGallery {
                     }
                     break;
 
+                case 'DoseCalculationSettingsComponent':
+                    if (typeof DoseCalculationSettingsComponent !== 'undefined') {
+                        componentContainer.style.height = '760px';
+                        componentContainer.style.minHeight = '760px';
+                        instance = new DoseCalculationSettingsComponent({
+                            mountContainer: componentContainer,
+                            showSpr: true,
+                            onConfirm: (data) => console.log('Dose calculation settings:', data),
+                            onCancel: () => console.log('Cancel dose calculation settings')
+                        });
+                        if (instance && typeof instance.show === 'function') {
+                            setTimeout(() => instance.show(), 60);
+                        }
+                    }
+                    break;
+
                 case 'PlanLibraryComponent':
                     if (typeof PlanLibraryComponent !== 'undefined') {
                         componentContainer.style.height = '920px';
