@@ -335,6 +335,8 @@
     let rowSel = { snout: -1, shifter: -1, selector: -1, nozzle: -1, mlc: -1, block: -1 };
     let confirmCb = null;
     let authCb = null;
+    let sprNameCb = null;
+    let sprNameSelfId = '';
     let toastTimer = null;
     let seq = 20;
 
@@ -1471,7 +1473,9 @@
     const CT_TEXT_RE = /^[\x20-\x7E]{1,32}$/;
     const ctCollapsed = new Set();
     let ctSeq = 10;
+    let sprSeq = 0;
     let selectedCtId = 'ge';
+    let selectedSprId = 'se';
     let ctEditing = false;
     let ctDraft = null;
     let ctRowSel = { electron: -1, mass: -1, spr: -1 };
@@ -1515,36 +1519,61 @@
         };
     }
 
+    function geSprDual() {
+        return geSpr().map((row) => {
+            const n = Number(row.val);
+            if (!n) return { hu: row.hu, val: '0.000' };
+            return { hu: row.hu, val: Math.min(20, n * 1.04).toFixed(3) };
+        });
+    }
+
+    function sprCurve(id, name, points) {
+        return { id: id, name: name, points: points };
+    }
+
+    function commissionedSpr() {
+        return [sprCurve('se', '单能', geSpr()), sprCurve('de', '双能', geSprDual())];
+    }
+
+    function templateSpr() {
+        return [sprCurve('se', '单能', shortCurve().spr)];
+    }
+
+    function nextSprId() {
+        sprSeq += 1;
+        return 'spr' + sprSeq;
+    }
+
     const ctMachines = [
         {
             id: 'nm1', name: 'new Machine 1', manufacturer: 'GE MEDICAL SYSTEMS', approver: 'mpsadmin',
             approvedAt: '2026-09-28 09:40:18', group: 'commissioned', cavityOn: true, cavityHu: '-800.00',
-            electron: geElectron(), mass: geMass(), spr: geSpr()
+            electron: geElectron(), mass: geMass(), sprCurves: commissionedSpr()
         },
         {
             id: 'somatom', name: 'SOMATOM go.Open Pro', manufacturer: 'SIEMENS', approver: 'mpsadmin',
             approvedAt: '2026-09-28 09:12:06', group: 'commissioned', cavityOn: true, cavityHu: '-800.00',
-            electron: geElectron(), mass: geMass(), spr: geSpr()
+            electron: geElectron(), mass: geMass(), sprCurves: commissionedSpr()
         },
         {
             id: 'ge', name: 'GE MEDICAL SYSTEMS', manufacturer: 'GE MEDICAL SYSTEMS', approver: 'mpsadmin',
             approvedAt: '2021-03-29 09:50:28', group: 'commissioned', cavityOn: true, cavityHu: '-800.00',
-            electron: geElectron(), mass: geMass(), spr: geSpr()
+            electron: geElectron(), mass: geMass(), sprCurves: commissionedSpr()
         },
         {
             id: 'tpl', name: 'Default template', manufacturer: 'Manteia', approver: '',
             approvedAt: '', group: 'uncommissioned', cavityOn: true, cavityHu: '-800.00',
-            electron: shortCurve().electron, mass: shortCurve().mass, spr: shortCurve().spr
+            electron: shortCurve().electron, mass: shortCurve().mass, sprCurves: templateSpr()
         },
         {
             id: 'ctnew', name: 'new Machine', manufacturer: '', approver: '',
             approvedAt: '', group: 'uncommissioned', cavityOn: true, cavityHu: '-800.00',
-            electron: [], mass: [], spr: []
+            electron: [], mass: [], sprCurves: []
         },
         {
             id: 'tplcopy', name: 'Default template_copy', manufacturer: 'Manteia', approver: '',
             approvedAt: '', group: 'uncommissioned', cavityOn: true, cavityHu: '-800.00',
-            electron: shortCurve().electron, mass: shortCurve().mass, spr: shortCurve().spr
+            electron: shortCurve().electron, mass: shortCurve().mass, sprCurves: templateSpr()
         }
     ];
 
@@ -1554,6 +1583,69 @@
 
     function ctView() {
         return ctEditing && ctDraft ? ctDraft : ctFind(selectedCtId);
+    }
+
+    function syncSprSelection(m) {
+        const curves = (m && m.sprCurves) || [];
+        if (curves.some((c) => c.id === selectedSprId)) return;
+        selectedSprId = curves.length ? curves[0].id : '';
+    }
+
+    function sprCurveOf(m) {
+        if (!m) return null;
+        syncSprSelection(m);
+        return (m.sprCurves || []).find((c) => c.id === selectedSprId) || null;
+    }
+
+    function ctRows(which) {
+        const m = ctView();
+        if (!m) return [];
+        if (which !== 'spr') return m[which] || [];
+        const curve = sprCurveOf(m);
+        return curve ? curve.points : [];
+    }
+
+    function sprNameTaken(name, selfId) {
+        const curves = (ctDraft && ctDraft.sprCurves) || [];
+        return curves.some((c) => c.id !== selfId && c.name === name);
+    }
+
+    function copySprName(name) {
+        const curves = (ctDraft && ctDraft.sprCurves) || [];
+        let n = name + '_copy';
+        let i = 2;
+        while (curves.some((c) => c.name === n)) {
+            n = name + '_copy' + i;
+            i += 1;
+        }
+        return n;
+    }
+
+    function persistSprCatalog() {
+        try {
+            const catalog = ctMachines.map((m) => ({
+                id: m.id,
+                name: m.name,
+                group: m.group,
+                curves: (m.sprCurves || []).map((c) => ({ id: c.id, name: c.name }))
+            }));
+            localStorage.setItem('manteia-proton-ct-spr', JSON.stringify(catalog));
+        } catch (err) { /* 原型目录写不进去时，优化设置仍使用内置的单能/双能 */ }
+    }
+
+    function sprCurvesError(curves) {
+        const names = [];
+        for (let i = 0; i < curves.length; i += 1) {
+            const curve = curves[i];
+            const name = String(curve.name || '').trim();
+            if (!name) return { id: curve.id, message: '请填写曲线名称' };
+            if (name.length > 32) return { id: curve.id, message: '曲线名称最长32个字符' };
+            if (names.indexOf(name) >= 0) return { id: curve.id, message: '曲线名称已存在' };
+            names.push(name);
+            const err = rowError('spr', curve.points || []);
+            if (err) return { id: curve.id, message: name + '：' + err };
+        }
+        return null;
     }
 
     function ctSorted(group) {
@@ -1814,7 +1906,33 @@
         if (!m || $('panel-ct') && !$('panel-ct').classList.contains('active')) return;
         drawChart('ctElectronCanvas', chartPoints(m.electron), 'HU转相对电子密度', '相对电子密度');
         drawChart('ctMassCanvas', chartPoints(m.mass), 'HU转质量密度', '质量密度(g/cm³)');
-        drawChart('ctSprCanvas', chartPoints(m.spr), 'HU转组织本领比', '组织本领比');
+        const curve = sprCurveOf(m);
+        const sprTitle = curve ? 'HU转组织本领比（' + curve.name + '）' : 'HU转组织本领比';
+        drawChart('ctSprCanvas', chartPoints(curve ? curve.points : []), sprTitle, '组织本领比');
+    }
+
+    function renderSprCurveSelect(m) {
+        const sel = $('ctSprCurve');
+        const curves = (m && m.sprCurves) || [];
+        syncSprSelection(m);
+        sel.innerHTML = '';
+        if (!curves.length) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = '暂无曲线';
+            sel.appendChild(opt);
+            sel.value = '';
+            sel.disabled = true;
+            return;
+        }
+        curves.forEach((c) => {
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.textContent = c.name;
+            sel.appendChild(opt);
+        });
+        sel.value = selectedSprId;
+        sel.disabled = false;
     }
 
     function renderCtDetail() {
@@ -1847,12 +1965,18 @@
         $('ctElecDel').disabled = lock;
         $('ctMassAdd').disabled = lock;
         $('ctMassDel').disabled = lock;
-        $('ctSprAdd').disabled = lock;
-        $('ctSprDel').disabled = lock;
+        renderSprCurveSelect(m);
+        const hasSpr = !!sprCurveOf(m);
+        $('ctSprCurveAdd').disabled = lock;
+        $('ctSprCurveCopy').disabled = lock || !hasSpr;
+        $('ctSprCurveRename').disabled = lock || !hasSpr;
+        $('ctSprCurveDel').disabled = lock || !hasSpr;
+        $('ctSprAdd').disabled = lock || !hasSpr;
+        $('ctSprDel').disabled = lock || !hasSpr;
         ['ctName', 'ctMaker', 'ctCavity'].forEach((id) => $(id).classList.remove('invalid'));
         renderPairBody('ctElectronBody', m.electron, 'electron');
         renderPairBody('ctMassBody', m.mass, 'mass');
-        renderPairBody('ctSprBody', m.spr || [], 'spr');
+        renderPairBody('ctSprBody', ctRows('spr'), 'spr');
         requestAnimationFrame(drawCtCharts);
     }
 
@@ -1881,7 +2005,7 @@
 
     function markCtDup(which) {
         if (!ctDraft) return false;
-        const rows = ctDraft[which];
+        const rows = ctRows(which);
         const counts = {};
         rows.forEach((r) => {
             if (!decOk(r.hu, 2)) return;
@@ -1908,7 +2032,7 @@
         const tr = e.target.closest('tr');
         if (!tr) return;
         const idx = Number(tr.dataset.idx);
-        const row = ctDraft[which][idx];
+        const row = ctRows(which)[idx];
         if (!row) return;
         const field = e.target.dataset.field;
         if (which === 'spr' && field === 'val') {
@@ -1935,7 +2059,7 @@
         if (!ctDraft || e.target.tagName !== 'INPUT' || e.target.dataset.field !== 'val') return;
         const tr = e.target.closest('tr');
         if (!tr) return;
-        const row = ctDraft.spr[Number(tr.dataset.idx)];
+        const row = ctRows('spr')[Number(tr.dataset.idx)];
         if (!row) return;
         const text = e.target.value.trim();
         const prev = e.target.dataset.prev != null ? e.target.dataset.prev : '';
@@ -1967,8 +2091,13 @@
 
     function addCtRow(which) {
         if (!ctEditing || !ctDraft) return;
-        ctDraft[which].push({ hu: '', val: '' });
-        ctRowSel[which] = ctDraft[which].length - 1;
+        const rows = ctRows(which);
+        if (which === 'spr' && !sprCurveOf(ctDraft)) {
+            toast('请先新增曲线');
+            return;
+        }
+        rows.push({ hu: '', val: '' });
+        ctRowSel[which] = rows.length - 1;
         renderCtDetail();
         const body = $(ctBodyId(which));
         const input = body.querySelector('tr:last-child input');
@@ -1978,11 +2107,12 @@
     function deleteCtRow(which) {
         if (!ctEditing || !ctDraft) return;
         const idx = ctRowSel[which];
-        if (idx < 0 || !ctDraft[which][idx]) {
+        const rows = ctRows(which);
+        if (idx < 0 || !rows[idx]) {
             toast(ctDeleteTip(which));
             return;
         }
-        ctDraft[which].splice(idx, 1);
+        rows.splice(idx, 1);
         ctRowSel[which] = -1;
         renderCtDetail();
     }
@@ -2087,9 +2217,11 @@
             markCtDup('mass');
             return;
         }
-        const sprErr = rowError('spr', ctDraft.spr || []);
+        const sprErr = sprCurvesError(ctDraft.sprCurves || []);
         if (sprErr) {
-            toast(sprErr);
+            selectedSprId = sprErr.id;
+            toast(sprErr.message);
+            renderCtDetail();
             markCtDup('spr');
             return;
         }
@@ -2101,10 +2233,15 @@
         target.cavityHu = ctDraft.cavityHu;
         target.electron = sortRows(ctDraft.electron);
         target.mass = sortRows(ctDraft.mass);
-        target.spr = sortRows(ctDraft.spr || []);
+        target.sprCurves = (ctDraft.sprCurves || []).map((c) => ({
+            id: c.id,
+            name: String(c.name).trim(),
+            points: sortRows(c.points || [])
+        }));
         ctEditing = false;
         ctDraft = null;
         ctChanged = true;
+        persistSprCatalog();
         renderCt();
         toast('已保存');
     }
@@ -2124,8 +2261,8 @@
         if (elecErr) return elecErr;
         const massErr = rowError('mass', m.mass);
         if (massErr) return massErr;
-        const sprErr = rowError('spr', m.spr || []);
-        if (sprErr) return sprErr;
+        const sprErr = sprCurvesError(m.sprCurves || []);
+        if (sprErr) return sprErr.message;
         const elec = ctHuSpan(m.electron);
         const mass = ctHuSpan(m.mass);
         const overlap = elec[0] <= mass[1] && mass[0] <= elec[1];
@@ -2143,6 +2280,7 @@
         m.approver = $('authUser').value.trim() || USER;
         m.approvedAt = nowText();
         ctChanged = true;
+        persistSprCatalog();
         renderCt();
         toast('Commission 成功');
     }
@@ -2179,10 +2317,12 @@
             cavityHu: '-800.00',
             electron: [],
             mass: [],
-            spr: []
+            sprCurves: []
         });
         selectedCtId = id;
+        selectedSprId = '';
         ctChanged = true;
+        persistSprCatalog();
         renderCt();
         toast('已创建 ' + ctFind(id).name);
     }
@@ -2204,6 +2344,7 @@
         ctMachines.push(copy);
         selectedCtId = nid;
         ctChanged = true;
+        persistSprCatalog();
         renderCt();
         toast('已复制到未审批的机器');
     }
@@ -2217,6 +2358,7 @@
             selectedCtId = next ? next.id : '';
         }
         ctChanged = true;
+        persistSprCatalog();
         renderCt();
         toast('已删除');
     }
@@ -2226,6 +2368,7 @@
         if (!m) return;
         m.group = 'deprecated';
         ctChanged = true;
+        persistSprCatalog();
         renderCt();
         toast(m.name + ' 已弃用');
     }
@@ -2283,6 +2426,100 @@
         }
     }
 
+    function askSprName(title, initial, selfId, onOk) {
+        $('sprNameTitle').textContent = title;
+        $('sprNameInput').value = initial || '';
+        $('sprNameInput').classList.remove('invalid');
+        sprNameSelfId = selfId || '';
+        sprNameCb = onOk;
+        showMask('sprNameMask');
+        setTimeout(() => {
+            const input = $('sprNameInput');
+            input.focus();
+            input.select();
+        }, 0);
+    }
+
+    function commitSprName() {
+        if (!ctEditing || !ctDraft) return;
+        const name = $('sprNameInput').value.trim();
+        if (!name) {
+            $('sprNameInput').classList.add('invalid');
+            toast('请填写曲线名称');
+            return;
+        }
+        if (name.length > 32) {
+            $('sprNameInput').classList.add('invalid');
+            toast('曲线名称最长32个字符');
+            return;
+        }
+        if (sprNameTaken(name, sprNameSelfId)) {
+            $('sprNameInput').classList.add('invalid');
+            toast('曲线名称已存在');
+            return;
+        }
+        hideMask('sprNameMask');
+        const cb = sprNameCb;
+        sprNameCb = null;
+        sprNameSelfId = '';
+        if (cb) cb(name);
+    }
+
+    function addSprCurve() {
+        if (!ctEditing || !ctDraft) return;
+        askSprName('新增曲线', '', '', (name) => {
+            const id = nextSprId();
+            ctDraft.sprCurves.push({ id: id, name: name, points: [] });
+            selectedSprId = id;
+            ctRowSel.spr = -1;
+            renderCtDetail();
+        });
+    }
+
+    function copySprCurve() {
+        if (!ctEditing || !ctDraft) return;
+        const cur = sprCurveOf(ctDraft);
+        if (!cur) {
+            toast('请先选择一条曲线');
+            return;
+        }
+        askSprName('复制曲线', copySprName(cur.name), '', (name) => {
+            const id = nextSprId();
+            ctDraft.sprCurves.push({ id: id, name: name, points: clone(cur.points) });
+            selectedSprId = id;
+            ctRowSel.spr = -1;
+            renderCtDetail();
+        });
+    }
+
+    function renameSprCurve() {
+        if (!ctEditing || !ctDraft) return;
+        const cur = sprCurveOf(ctDraft);
+        if (!cur) {
+            toast('请先选择一条曲线');
+            return;
+        }
+        askSprName('重命名', cur.name, cur.id, (name) => {
+            cur.name = name;
+            renderCtDetail();
+        });
+    }
+
+    function deleteSprCurve() {
+        if (!ctEditing || !ctDraft) return;
+        const cur = sprCurveOf(ctDraft);
+        if (!cur) {
+            toast('请先选择一条曲线');
+            return;
+        }
+        askConfirm('删除曲线', '是否删除曲线「' + cur.name + '」？', '', () => {
+            ctDraft.sprCurves = ctDraft.sprCurves.filter((c) => c.id !== cur.id);
+            selectedSprId = '';
+            ctRowSel.spr = -1;
+            renderCtDetail();
+        });
+    }
+
     function initCt() {
         $('ctTree').addEventListener('click', (e) => {
             const machineRow = e.target.closest('.tree-machine');
@@ -2307,6 +2544,23 @@
         $('ctMassDel').addEventListener('click', () => deleteCtRow('mass'));
         $('ctSprAdd').addEventListener('click', () => addCtRow('spr'));
         $('ctSprDel').addEventListener('click', () => deleteCtRow('spr'));
+        $('ctSprCurve').addEventListener('change', () => {
+            selectedSprId = $('ctSprCurve').value;
+            ctRowSel.spr = -1;
+            renderCtDetail();
+        });
+        $('ctSprCurveAdd').addEventListener('click', addSprCurve);
+        $('ctSprCurveCopy').addEventListener('click', copySprCurve);
+        $('ctSprCurveRename').addEventListener('click', renameSprCurve);
+        $('ctSprCurveDel').addEventListener('click', deleteSprCurve);
+        $('sprNameOk').addEventListener('click', commitSprName);
+        $('sprNameInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                commitSprName();
+            }
+        });
+        $('sprNameInput').addEventListener('input', () => $('sprNameInput').classList.remove('invalid'));
         bindCtTable('ctElectronBody', 'electron');
         bindCtTable('ctMassBody', 'mass');
         bindCtTable('ctSprBody', 'spr');
@@ -2345,6 +2599,7 @@
             $('ctCavity').value = ctDraft.cavityHu;
         });
         window.addEventListener('resize', drawCtCharts);
+        persistSprCatalog();
         renderCt();
     }
 

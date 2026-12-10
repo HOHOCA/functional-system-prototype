@@ -546,6 +546,7 @@
     <script src="../../shared/scripts/components/PlanLibraryGeneratedModalComponent.js"></script>
     <script src="../../shared/scripts/components/PlanLibraryComponent.js"></script>
     <script src="../scripts/ProtonRobustnessSettingsComponent.js"></script>
+    <script src="../scripts/ProtonOptimizationSettingsComponent.js"></script>
     <script src="../scripts/LETComponent.js"></script>
     <script src="../scripts/LETdStatisticsComponent.js"></script>
 
@@ -563,6 +564,7 @@
         let arcSettingsComponent = null;
         let planLibraryModal = null;
         let protonRobustnessSettingsModal = null;
+        let protonOptimizationSettingsModal = null;
 
         let leftAxialViewComponent = null;
         let leftSagittalViewComponent = null;
@@ -878,6 +880,24 @@
                     moduleId: 'plan-optimization-v2',
                     onToolClick: (toolId) => {
                         console.log('计划优化工具点击:', toolId);
+                        if (toolId === 'optimization-settings') {
+                            if (typeof ProtonOptimizationSettingsComponent === 'undefined') {
+                                console.error('ProtonOptimizationSettingsComponent 未加载，无法打开“优化设置”弹窗');
+                                return;
+                            }
+                            if (!protonOptimizationSettingsModal) {
+                                protonOptimizationSettingsModal = new ProtonOptimizationSettingsComponent({
+                                    mountContainer: document.body,
+                                    scannerId: 'ge',
+                                    onConfirm: (data) => console.log('Proton optimization settings:', data),
+                                    onCancel: () => console.log('Cancel proton optimization settings')
+                                });
+                            }
+                            if (typeof protonOptimizationSettingsModal.show === 'function') {
+                                protonOptimizationSettingsModal.show();
+                            }
+                            return;
+                        }
                         if (toolId === 'robust-settings') {
                             if (typeof ProtonRobustnessSettingsComponent === 'undefined') {
                                 console.error('ProtonRobustnessSettingsComponent 未加载，无法打开“鲁棒性设置”弹窗');

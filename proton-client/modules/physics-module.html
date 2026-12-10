@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>物理 4.0.0.0 - 质子加速器</title>
-    <link rel="stylesheet" href="../styles/physics-module.css?v=ct2">
+    <link rel="stylesheet" href="../styles/physics-module.css?v=ct3">
     <link rel="stylesheet" href="../../shared/styles/physics-chrome.css?v=ui3">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
 </head>
@@ -428,20 +428,30 @@
                             </div>
                             <div class="ct-chart"><canvas id="ctMassCanvas"></canvas></div>
                         </div>
-                        <div class="ct-pair">
-                            <div class="ct-table-wrap">
-                                <div class="ct-table-scroll">
-                                    <table class="ct-table">
-                                        <thead><tr><th>HU</th><th>组织本领比</th></tr></thead>
-                                        <tbody id="ctSprBody"></tbody>
-                                    </table>
-                                </div>
-                                <div class="ct-actions">
-                                    <button type="button" class="pm-btn ct-icon-btn" id="ctSprAdd" disabled title="添加">+</button>
-                                    <button type="button" class="pm-btn ct-icon-btn" id="ctSprDel" disabled title="删除">−</button>
-                                </div>
+                        <div class="ct-pair ct-spr-pair">
+                            <div class="ct-spr-bar">
+                                <span class="ct-spr-label">曲线</span>
+                                <select class="acc-select" id="ctSprCurve"></select>
+                                <button type="button" class="pm-btn" id="ctSprCurveAdd" disabled>新增曲线</button>
+                                <button type="button" class="pm-btn" id="ctSprCurveCopy" disabled>复制</button>
+                                <button type="button" class="pm-btn" id="ctSprCurveRename" disabled>重命名</button>
+                                <button type="button" class="pm-btn" id="ctSprCurveDel" disabled>删除</button>
                             </div>
-                            <div class="ct-chart"><canvas id="ctSprCanvas"></canvas></div>
+                            <div class="ct-spr-main">
+                                <div class="ct-table-wrap">
+                                    <div class="ct-table-scroll">
+                                        <table class="ct-table">
+                                            <thead><tr><th>HU</th><th>组织本领比</th></tr></thead>
+                                            <tbody id="ctSprBody"></tbody>
+                                        </table>
+                                    </div>
+                                    <div class="ct-actions">
+                                        <button type="button" class="pm-btn ct-icon-btn" id="ctSprAdd" disabled title="添加">+</button>
+                                        <button type="button" class="pm-btn ct-icon-btn" id="ctSprDel" disabled title="删除">−</button>
+                                    </div>
+                                </div>
+                                <div class="ct-chart"><canvas id="ctSprCanvas"></canvas></div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -547,8 +557,27 @@
         </div>
     </div>
 
+    <div class="pm-modal-mask" id="sprNameMask">
+        <div class="pm-modal" role="dialog" aria-modal="true">
+            <div class="pm-modal-header">
+                <h3 id="sprNameTitle">新增曲线</h3>
+                <button type="button" class="pm-modal-close" data-close="sprNameMask">&times;</button>
+            </div>
+            <div class="pm-modal-body">
+                <div class="modal-field">
+                    <label for="sprNameInput"><i class="req-inline">*</i>名称</label>
+                    <input class="acc-input" id="sprNameInput" maxlength="32" autocomplete="off">
+                </div>
+            </div>
+            <div class="pm-modal-footer">
+                <button type="button" class="pm-btn ghost" data-close="sprNameMask">取消</button>
+                <button type="button" class="pm-btn primary" id="sprNameOk">确定</button>
+            </div>
+        </div>
+    </div>
+
     <div class="pm-toast" id="toast" hidden></div>
 
-    <script src="../scripts/physics-module.js?v=ct2"></script>
+    <script src="../scripts/physics-module.js?v=ct3"></script>
 </body>
 </html>

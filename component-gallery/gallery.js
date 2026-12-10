@@ -963,6 +963,21 @@ class ComponentGallery {
                     }
                     break;
 
+                case 'ProtonOptimizationSettingsComponent':
+                    if (typeof ProtonOptimizationSettingsComponent !== 'undefined') {
+                        componentContainer.style.height = '760px';
+                        componentContainer.style.minHeight = '760px';
+                        instance = new ProtonOptimizationSettingsComponent({
+                            mountContainer: componentContainer,
+                            onConfirm: (data) => console.log('Proton optimization settings:', data),
+                            onCancel: () => console.log('Cancel proton optimization settings')
+                        });
+                        if (instance && typeof instance.show === 'function') {
+                            setTimeout(() => instance.show(), 60);
+                        }
+                    }
+                    break;
+
                 case 'ProtonCreatePlanComponent':
                     if (typeof ProtonCreatePlanComponent !== 'undefined') {
                         componentContainer.style.height = '760px';

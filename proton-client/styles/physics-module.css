@@ -862,6 +862,47 @@
     background: #1a1a1a;
 }
 
+.ct-spr-pair {
+    flex: 1.15 0 250px;
+    min-height: 250px;
+    flex-direction: column;
+}
+
+.ct-spr-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    border-bottom: 1px solid #3c3c3c;
+    background: #1c1c1c;
+    flex-shrink: 0;
+}
+
+.ct-spr-label {
+    color: #d2d2d2;
+    white-space: nowrap;
+}
+
+.ct-spr-bar .acc-select {
+    width: 168px;
+    max-width: none;
+    height: 26px;
+    background-position: calc(100% - 12px) 11px, calc(100% - 7px) 11px;
+}
+
+.ct-spr-main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+}
+
+.req-inline {
+    color: #e53935;
+    margin-right: 2px;
+    font-style: normal;
+}
+
 .ct-table-wrap {
     width: 268px;
     flex-shrink: 0;

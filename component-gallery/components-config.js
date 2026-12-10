@@ -465,6 +465,14 @@ const COMPONENTS_CONFIG = {
             description: '质子版鲁棒性设置弹窗（基于 CreateRobustnessEvaluationComponent 复制）：组名、场景生成、场景列表编辑与确认',
             className: 'ProtonRobustnessSettingsComponent',
             filePath: '../proton-client/scripts/ProtonRobustnessSettingsComponent.js'
+        },
+        {
+            id: 'proton-optimization-settings',
+            name: 'ProtonOptimizationSettings',
+            displayName: '质子-优化设置',
+            description: '质子优化设置：迭代与束斑约束、LET、剂量类型、算法，以及可选的扫描机 SPR 曲线',
+            className: 'ProtonOptimizationSettingsComponent',
+            filePath: '../proton-client/scripts/ProtonOptimizationSettingsComponent.js'
         }
     ],
 
