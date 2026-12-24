@@ -15,7 +15,8 @@ class CrossSectionView2DComponent {
         this.options = {
             enableToolbar: options.enableToolbar !== false,
             enableLayerControl: options.enableLayerControl !== false,
-            ...options
+            ...options,
+            showMaximize: options.showMaximize !== false
         };
 
         // 数据存储
@@ -66,6 +67,7 @@ class CrossSectionView2DComponent {
         this.doseColorMap = this.createDoseColorMap();
         this.doseOpacity = 0.6;          // 剂量透明度
         this.isodoseLines = [20, 50, 90, 95, 100, 105]; // 等值线百分比（按图片显示）
+        this.hiddenDosePercents = new Set();
         
         // 视图信息
         this.currentSlice = 69;          // 当前层数
@@ -174,9 +176,11 @@ renderToolbar() {
                     <button class="toolbar-btn-svg" id="${this.containerId}-measure" title="测量" data-active="false">
                         <span class="mozi-view-icon mozi-view-icon-measure" aria-hidden="true"></span>
                     </button>
+                    ${this.options.showMaximize ? `
                     <button class="toolbar-btn-svg" id="${this.containerId}-maximize" title="最大化" data-active="false">
                         <span class="mozi-view-icon mozi-view-icon-maximize" aria-hidden="true"></span>
                     </button>
+                    ` : ''}
                     <button class="toolbar-btn-svg" id="${this.containerId}-grid" title="网格" data-active="false">
                         <span class="mozi-view-icon mozi-view-icon-grid" aria-hidden="true"></span>
                     </button>
@@ -558,6 +562,20 @@ renderToolbar() {
         this.renderAll();
     }
 
+    setDoseLevelVisibility(percent, visible) {
+        const value = Number(percent);
+        if (!Number.isFinite(value)) return;
+        if (visible) this.hiddenDosePercents.delete(value);
+        else this.hiddenDosePercents.add(value);
+        this.renderAll();
+    }
+
+    setAllDoseLevelVisibility(visible) {
+        this.hiddenDosePercents = visible ? new Set() : new Set(this.isodoseLines);
+        this.layerVisibility.dose = !!visible;
+        this.renderAll();
+    }
+
     /**
      * 添加束斑
      * @param {number} x - X坐标
@@ -730,6 +748,7 @@ renderToolbar() {
         const offsetY = -imageHeight / 2;
 
         this.isodoseLines.forEach((percentage, index) => {
+            if (this.hiddenDosePercents && this.hiddenDosePercents.has(percentage)) return;
             const threshold = (percentage / 100) * 255; // 假设最大剂量为255
             const color = this.getDoseColor(threshold);
 

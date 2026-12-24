@@ -370,6 +370,22 @@ const COMPONENTS_CONFIG = {
             filePath: '../proton-client/scripts/ProtonCreatePlanComponent.js'
         },
         {
+            id: 'proton-rtv-generate',
+            name: 'ProtonRtvGenerate',
+            displayName: '质子-RTV生成',
+            description: '计划设计：多选射束生成 PTV 类型 RTV，支持全选和取消全选；已有 RTV 时提示覆盖',
+            className: 'ProtonRtvGenerateComponent',
+            filePath: '../proton-client/scripts/ProtonRtvGenerateComponent.js'
+        },
+        {
+            id: 'proton-spot-edit',
+            name: 'ProtonSpotEdit',
+            displayName: '质子-束斑编辑',
+            description: '计划优化：剂量计算后打开束斑编辑弹窗，复用 ROI、等剂量线、2D 阅片框、BEV 和能量层',
+            className: 'ProtonSpotEditComponent',
+            filePath: '../proton-client/scripts/ProtonSpotEditComponent.js'
+        },
+        {
             id: 'proton-energy-layer-pbs',
             name: 'ProtonEnergyLayerPBS',
             displayName: '质子-能量层-PBS',

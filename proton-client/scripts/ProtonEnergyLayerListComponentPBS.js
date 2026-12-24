@@ -110,6 +110,24 @@
             this.renderRows();
         }
 
+        getColumns() {
+            const all = [
+                { key: 'index', label: '序号', className: 'pel-col-index' },
+                { key: 'gantry', label: '机架角[°]', className: 'pel-col-gantry' },
+                { key: 'energy', label: '能量[MeV]', width: '110px' },
+                { key: 'mu', label: 'MU', width: '110px' },
+                { key: 'weight', label: '权重[%]', width: '90px' },
+                { key: 'spotCount', label: '束斑数量', width: '100px' },
+                { key: 'minSpot', label: '最小束斑跳数[MU/fx]', width: '170px' },
+                { key: 'maxSpot', label: '最大束斑跳数[MU/fx]', width: '170px' },
+                { key: 'scanCount', label: '扫描次数', width: '100px' }
+            ];
+            if (!Array.isArray(this.options.columns) || !this.options.columns.length) return all;
+            return this.options.columns
+                .map((key) => all.find((col) => col.key === key))
+                .filter(Boolean);
+        }
+
         setBeam({ beamName, beamOptions, layers, summary } = {}) {
             if (typeof beamName === 'string') this.options.beamName = beamName;
             if (Array.isArray(beamOptions)) this.options.beamOptions = beamOptions;
@@ -122,6 +140,16 @@
 
         setLayers(layers) {
             this.options.layers = Array.isArray(layers) ? layers : [];
+            this.renderRows();
+        }
+
+        setSummary(summary) {
+            if (summary && typeof summary === 'object') this.options.summary = summary;
+            this.renderSummary();
+        }
+
+        setSelectedIndex(index) {
+            this.options.selectedIndex = index;
             this.renderRows();
         }
 
@@ -221,7 +249,7 @@
                     width: 100%;
                     border-collapse: collapse;
                     table-layout: fixed;
-                    min-width: 1190px;
+                    min-width: ${Array.isArray(this.options.columns) && this.options.columns.length ? '720px' : '1190px'};
                     font-size: 12px;
                 }
 
@@ -285,6 +313,32 @@
                     text-align: center;
                     color: #888;
                 }
+
+                .proton-energy-layer-list-table tbody tr.pel-row-selected {
+                    background: #1d3344;
+                }
+
+                .proton-energy-layer-list-table tbody tr.pel-row-selected td {
+                    color: #fff;
+                }
+
+                .pel-toolbar-actions {
+                    margin-left: auto;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 8px;
+                }
+
+                .pel-toolbar-action {
+                    padding: 3px 8px;
+                    border: 1px solid #666;
+                    border-radius: 3px;
+                    background: transparent;
+                    color: #ddd;
+                    font-size: 12px;
+                    font-family: inherit;
+                    cursor: pointer;
+                }
             `;
             document.head.appendChild(style);
         }
@@ -299,35 +353,40 @@
                 })
                 .join('');
 
-            this.container.innerHTML = `
-                <div class="proton-energy-layer-list">
-                    <div class="pel-toolbar">
-                        <div class="pel-toolbar-beam">
+            const showBeamSelect = this.options.showBeamSelect !== false;
+            const columns = this.getColumns();
+            const headerHtml = columns.map((col) => {
+                const cls = col.className ? ` class="${col.className}"` : '';
+                const width = col.width ? ` style="width: ${col.width};"` : '';
+                return `<th${cls}${width}>${col.label}</th>`;
+            }).join('');
+            const beamHtml = showBeamSelect
+                ? `<div class="pel-toolbar-beam">
                             <label for="${this.options.prefix}pelBeamSelect">射束</label>
                             <select id="${this.options.prefix}pelBeamSelect" class="pel-beam-select" aria-label="射束" title="射束">
                                 ${sel}
                             </select>
-                        </div>
+                        </div>`
+                : '';
+            const actionsHtml = this.options.toolbarActionsHtml
+                ? `<div class="pel-toolbar-actions">${this.options.toolbarActionsHtml}</div>`
+                : '';
+
+            this.container.innerHTML = `
+                <div class="proton-energy-layer-list">
+                    <div class="pel-toolbar">
+                        ${beamHtml}
                         <div class="pel-toolbar-stats" data-role="pel-summary-stats">
                             <span>能量层总计: <strong data-role="pel-stat-layers">${this.escapeHtml(sum.energyLayerTotal)}</strong></span>
                             <span>束斑数量总计: <strong data-role="pel-stat-spots">${this.escapeHtml(sum.spotCountTotal)}</strong></span>
                             <span>最小束斑跳数/最大束斑跳数: <strong data-role="pel-stat-minmax">${this.escapeHtml(`${sum.minSpotMu}/${sum.maxSpotMu}`)}</strong></span>
                         </div>
+                        ${actionsHtml}
                     </div>
                     <div class="proton-energy-layer-list-table-wrap">
                         <table class="proton-energy-layer-list-table" id="${this.options.prefix}protonEnergyLayerTable">
                             <thead>
-                                <tr>
-                                    <th class="pel-col-index">序号</th>
-                                    <th class="pel-col-gantry">机架角[°]</th>
-                                    <th style="width: 110px;">能量[MeV]</th>
-                                    <th style="width: 110px;">MU</th>
-                                    <th style="width: 90px;">权重[%]</th>
-                                    <th style="width: 100px;">束斑数量</th>
-                                    <th style="width: 170px;">最小束斑跳数[MU/fx]</th>
-                                    <th style="width: 170px;">最大束斑跳数[MU/fx]</th>
-                                    <th style="width: 100px;">扫描次数</th>
-                                </tr>
+                                <tr>${headerHtml}</tr>
                             </thead>
                             <tbody id="${this.options.prefix}protonEnergyLayerTableBody"></tbody>
                         </table>
@@ -374,10 +433,11 @@
             if (!tbody) return;
 
             const layers = Array.isArray(this.options.layers) ? this.options.layers : [];
+            const columns = this.getColumns();
             if (!layers.length) {
                 tbody.innerHTML = `
                     <tr>
-                        <td colspan="9" class="pel-empty">暂无能量层数据</td>
+                        <td colspan="${columns.length}" class="pel-empty">暂无能量层数据</td>
                     </tr>
                 `;
                 return;
@@ -402,6 +462,9 @@
                 return n.toFixed(1);
             };
 
+            const wrap = this.container.querySelector('.proton-energy-layer-list-table-wrap');
+            const scrollTop = wrap ? wrap.scrollTop : 0;
+
             tbody.innerHTML = layers
                 .map((l, i) => {
                     const idx = l.index != null ? l.index : (l.rowIndex != null ? l.rowIndex : i);
@@ -415,21 +478,64 @@
                         this.options.gantryDeg ??
                         this.options.gantry ??
                         '';
-                    return `
-                    <tr>
-                        <td class="pel-col-index">${idx != null ? idx : ''}</td>
-                        <td class="pel-col-gantry" title="${this.escapeAttr(gantryAngle)}">${this.escapeHtml(fmtAngle(gantryAngle))}</td>
-                        <td class="pel-num" title="${this.escapeAttr(l.energyMeV)}">${this.escapeHtml(fmt(l.energyMeV, 2))}</td>
-                        <td class="pel-num" title="${this.escapeAttr(l.mu)}">${this.escapeHtml(fmt(l.mu, 4))}</td>
-                        <td class="pel-num" title="${this.escapeAttr(l.weightPercent)}">${this.escapeHtml(fmtWeight(l.weightPercent))}</td>
-                        <td class="pel-num pel-spot" title="${this.escapeAttr(l.spotCount)}">${this.escapeHtml(l.spotCount ?? '')}</td>
-                        <td class="pel-num" title="${this.escapeAttr(l.minSpotJump)}">${this.escapeHtml(fmt(l.minSpotJump, 4))}</td>
-                        <td class="pel-num" title="${this.escapeAttr(l.maxSpotJump)}">${this.escapeHtml(fmt(l.maxSpotJump, 4))}</td>
-                        <td class="pel-num" title="${this.escapeAttr(l.scanCount)}">${this.escapeHtml(l.scanCount ?? '')}</td>
-                    </tr>
-                `;
+                    const values = {
+                        index: idx != null ? idx : '',
+                        gantry: fmtAngle(gantryAngle),
+                        energy: fmt(l.energyMeV, 2),
+                        mu: fmt(l.mu, 4),
+                        weight: fmtWeight(l.weightPercent),
+                        spotCount: l.spotCount ?? '',
+                        minSpot: fmt(l.minSpotJump, 4),
+                        maxSpot: fmt(l.maxSpotJump, 4),
+                        scanCount: l.scanCount ?? ''
+                    };
+                    const selected = this.options.selectable && Number(this.options.selectedIndex) === i;
+                    const cells = columns.map((col) => {
+                        const cls = col.key === 'index'
+                            ? 'pel-col-index'
+                            : col.key === 'gantry'
+                                ? 'pel-col-gantry'
+                                : col.key === 'spotCount'
+                                    ? 'pel-num pel-spot'
+                                    : 'pel-num';
+                        return `<td class="${cls}" title="${this.escapeAttr(values[col.key])}">${this.escapeHtml(values[col.key])}</td>`;
+                    }).join('');
+                    return `<tr data-layer-index="${i}" class="${selected ? 'pel-row-selected' : ''}">${cells}</tr>`;
                 })
                 .join('');
+            this.bindRows();
+            if (wrap) wrap.scrollTop = scrollTop;
+            this.scrollSelectedIntoView();
+        }
+
+        scrollSelectedIntoView() {
+            if (!this.options.selectable) return;
+            const wrap = this.container.querySelector('.proton-energy-layer-list-table-wrap');
+            const row = this.container.querySelector('tbody tr.pel-row-selected');
+            if (!wrap || !row) return;
+            const wrapRect = wrap.getBoundingClientRect();
+            const rowRect = row.getBoundingClientRect();
+            if (rowRect.top < wrapRect.top) {
+                wrap.scrollTop -= wrapRect.top - rowRect.top;
+            } else if (rowRect.bottom > wrapRect.bottom) {
+                wrap.scrollTop += rowRect.bottom - wrapRect.bottom;
+            }
+        }
+
+        bindRows() {
+            if (!this.options.selectable) return;
+            const rows = this.container.querySelectorAll('tbody tr[data-layer-index]');
+            rows.forEach((row) => {
+                row.style.cursor = 'pointer';
+                row.addEventListener('click', () => {
+                    const index = Number(row.getAttribute('data-layer-index'));
+                    this.options.selectedIndex = index;
+                    this.renderRows();
+                    if (typeof this.options.onLayerSelect === 'function') {
+                        this.options.onLayerSelect(index, this.options.layers[index]);
+                    }
+                });
+            });
         }
 
         escapeAttr(str) {

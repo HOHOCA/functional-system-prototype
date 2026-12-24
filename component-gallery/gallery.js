@@ -356,6 +356,14 @@ class ComponentGallery {
             ) {
                 await this.loadScriptIfNeeded('../shared/scripts/components/SinglePlanDVHComponent.js');
             }
+            if (component.className === 'ProtonSpotEditComponent') {
+                await this.loadScriptIfNeeded('../shared/scripts/components/ROIComponent.js');
+                await this.loadScriptIfNeeded('../shared/scripts/components/DOSEComponent.js');
+                await this.loadScriptIfNeeded('../shared/scripts/components/CrossSectionView2DComponent.js');
+                await this.loadScriptIfNeeded('../proton-client/scripts/ProtonBeamEyeViewComponent.js');
+                await this.loadScriptIfNeeded('../proton-client/scripts/ProtonEnergyLayerListComponentPBS.js');
+                await this.loadScriptIfNeeded('../shared/scripts/components/PromptSimpleConfirmCancelModalComponent.js');
+            }
             if (component.filePath) {
                 try {
                     // 清理旧全局定义，确保新脚本生效
@@ -971,6 +979,41 @@ class ComponentGallery {
                             mountContainer: componentContainer,
                             onConfirm: (data) => console.log('Proton optimization settings:', data),
                             onCancel: () => console.log('Cancel proton optimization settings')
+                        });
+                        if (instance && typeof instance.show === 'function') {
+                            setTimeout(() => instance.show(), 60);
+                        }
+                    }
+                    break;
+
+                case 'ProtonSpotEditComponent':
+                    if (typeof ProtonSpotEditComponent !== 'undefined') {
+                        componentContainer.style.height = '780px';
+                        componentContainer.style.minHeight = '780px';
+                        instance = new ProtonSpotEditComponent({
+                            mountContainer: componentContainer,
+                            onConfirm: (state) => console.log('Spot edit confirm:', state),
+                            onCancel: () => console.log('Cancel spot edit')
+                        });
+                        if (instance && typeof instance.show === 'function') {
+                            setTimeout(() => instance.show(), 60);
+                        }
+                    }
+                    break;
+
+                case 'ProtonRtvGenerateComponent':
+                    if (typeof ProtonRtvGenerateComponent !== 'undefined') {
+                        componentContainer.style.height = '560px';
+                        componentContainer.style.minHeight = '560px';
+                        instance = new ProtonRtvGenerateComponent({
+                            mountContainer: componentContainer,
+                            beams: [
+                                { id: 'beam-1', name: 'Beam 1', iso: 'ISO1', existingRtv: 'RTV1' },
+                                { id: 'beam-2', name: 'Beam 2', iso: 'ISO1', existingRtv: '' },
+                                { id: 'beam-3', name: 'Beam 3', iso: '', existingRtv: '' }
+                            ],
+                            onConfirm: (beams) => console.log('RTV generate:', beams),
+                            onCancel: () => console.log('Cancel RTV generate')
                         });
                         if (instance && typeof instance.show === 'function') {
                             setTimeout(() => instance.show(), 60);

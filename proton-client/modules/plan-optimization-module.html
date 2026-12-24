@@ -516,14 +516,16 @@
     <script src="../../shared/scripts/CurrentPatient.js?v=2"></script>
     <script src="../../shared/scripts/components/PlanDesignPatientOverviewComponent.js?v=ui2"></script>
     <script src="../../shared/scripts/components/SequenceTreeComponent.js?v=ui2"></script>
-    <script src="../../shared/scripts/components/ROIComponent.js?v=ui23"></script>
+    <script src="../../shared/scripts/components/ROIComponent.js?v=ui25"></script>
     <script src="../../shared/scripts/components/POIComponent.js?v=ui22"></script>
     <script src="../../shared/scripts/components/RegistrationComponent.js?v=ui2"></script>
-    <script src="../../shared/scripts/components/CrossSectionView2DComponent.js?v=ui7"></script>
+    <script src="../../shared/scripts/components/CrossSectionView2DComponent.js?v=ui9"></script>
     <script src="../../shared/scripts/components/CoronalView2DComponent.js?v=ui7"></script>
     <script src="../../shared/scripts/components/SagittalView2DComponent.js?v=ui7"></script>
     <script src="../scripts/ProtonView3DComponent.js?v=ui2"></script>
-    <script src="../scripts/ProtonBeamEyeViewComponent.js?v=ui2"></script>
+    <script src="../scripts/ProtonBeamEyeViewComponent.js?v=ui6"></script>
+    <script src="../scripts/ProtonEnergyLayerListComponentPBS.js?v=ui3"></script>
+    <script src="../scripts/ProtonSpotEditComponent.js?v=ui9"></script>
     <script src="../scripts/ProtonBeamListComponentPBS.js"></script>
     <script src="../scripts/ProtonBeamOptimizationSettingsComponent.js"></script>
     <script src="../scripts/ProtonArcSettingsComponent.js"></script>
@@ -538,7 +540,7 @@
     <script src="../../shared/scripts/components/DoseStatisticsComponent.js"></script>
     <script src="../../shared/scripts/components/MoziToolbarIcons.js?v=ui9"></script>
     <script src="../../shared/scripts/components/ModuleToolbarComponent.js?v=2"></script>
-    <script src="../../shared/scripts/components/DOSEComponent.js?v=ui21"></script>
+    <script src="../../shared/scripts/components/DOSEComponent.js?v=ui22"></script>
     <script src="../../shared/scripts/components/OptimizationConstraintsComponent.js"></script>
     <script src="../../shared/scripts/components/PromptProgressModalComponent.js"></script>
     <script src="../../shared/scripts/components/PromptSimpleConfirmModalComponent.js"></script>
@@ -567,6 +569,9 @@
         let protonRobustnessSettingsModal = null;
         let protonOptimizationSettingsModal = null;
         let doseCalculationSettingsModal = null;
+        let protonSpotEditModal = null;
+        let doseCalculated = false;
+        let confirmedSpotEditState = null;
 
         let leftAxialViewComponent = null;
         let leftSagittalViewComponent = null;
@@ -873,6 +878,7 @@
                     { id: 'optimization-settings', icon: 'fas fa-cog', label: '优化设置', tooltip: '优化设置', category: '常规' },
                     { id: 'dose-calculation-settings', icon: 'fas fa-sliders-h', label: '剂量计算设置', tooltip: '剂量计算设置', category: '常规' },
                     { id: 'dose-calculation', icon: 'fas fa-calculator', label: '剂量计算', tooltip: '剂量计算', category: '常规' },
+                    { id: 'spot-edit', icon: 'fas fa-braille', label: '束斑编辑', tooltip: '束斑编辑', category: '常规' },
                     { id: 'dose-scaling', icon: 'fas fa-sliders-h', label: '剂量缩放', tooltip: '剂量缩放', category: '常规' },
                     { id: 'plan-library', icon: 'fas fa-book', label: '计划库', tooltip: '计划库', category: '常规' }
                 ];
@@ -883,6 +889,44 @@
                     moduleId: 'plan-optimization-v2',
                     onToolClick: (toolId) => {
                         console.log('计划优化工具点击:', toolId);
+                        syncSpotEditButton();
+                        if (toolId === 'dose-calculation') {
+                            if (typeof PromptProgressModalComponent === 'undefined') {
+                                doseCalculated = true;
+                                syncSpotEditButton();
+                                return;
+                            }
+                            const progress = new PromptProgressModalComponent({
+                                mountContainer: document.querySelector('.plan-optimization-content') || document.body,
+                                message: '正在计算剂量...',
+                                autoCompleteMs: 900,
+                                showCancelButton: false,
+                                onComplete: () => {
+                                    progress.hide();
+                                    doseCalculated = true;
+                                    syncSpotEditButton();
+                                }
+                            });
+                            progress.show();
+                            return;
+                        }
+                        if (toolId === 'spot-edit') {
+                            if (!doseCalculated) return;
+                            if (typeof ProtonSpotEditComponent === 'undefined') {
+                                console.error('ProtonSpotEditComponent 未加载，无法打开“束斑编辑”弹窗');
+                                return;
+                            }
+                            if (protonSpotEditModal) protonSpotEditModal.hide();
+                            protonSpotEditModal = new ProtonSpotEditComponent({
+                                mountContainer: document.querySelector('.plan-optimization-content') || document.body,
+                                initialState: confirmedSpotEditState,
+                                onConfirm: (state) => {
+                                    confirmedSpotEditState = state;
+                                }
+                            });
+                            protonSpotEditModal.show();
+                            return;
+                        }
                         if (toolId === 'dose-calculation-settings') {
                             if (typeof DoseCalculationSettingsComponent === 'undefined') {
                                 console.error('DoseCalculationSettingsComponent 未加载，无法打开“剂量计算设置”弹窗');
@@ -956,6 +1000,9 @@
                         }
                     }
                 });
+                syncSpotEditButton();
+                setTimeout(syncSpotEditButton, 0);
+                setTimeout(syncSpotEditButton, 400);
             }
 
             if (typeof ROIComponent !== 'undefined') {
@@ -1033,6 +1080,14 @@
                     onTargetImport: () => console.log('计划优化导入临床目标')
                 });
             }
+        }
+
+        function syncSpotEditButton() {
+            const btn = document.querySelector('#moduleToolbarContainer [data-tool="spot-edit"]');
+            if (!btn) return;
+            btn.style.opacity = doseCalculated ? '' : '0.45';
+            btn.style.cursor = doseCalculated ? '' : 'not-allowed';
+            btn.title = doseCalculated ? '束斑编辑' : '请先完成剂量计算';
         }
 
         function initDoseStatisticsComponent() {

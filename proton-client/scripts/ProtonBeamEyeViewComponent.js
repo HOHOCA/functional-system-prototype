@@ -28,7 +28,10 @@ class ProtonBeamEyeViewComponent {
             showHeader: true,
             toolbarTitle: 'BEV',
             toolbarContainerId: null, // 若提供，则工具栏渲染到外部容器
-            ...options
+            spotEditMode: false,
+            onSpotSelectionChange: null,
+            ...options,
+            showMaximize: options.showMaximize !== false
         };
 
         // 数据存储
@@ -86,6 +89,13 @@ class ProtonBeamEyeViewComponent {
         this.lastMousePos = { x: 0, y: 0 };
         this.currentMousePos = { x: 0, y: 0 };  // 当前鼠标位置（用于绘制光标）
         this.currentTool = 'pan';          // 当前工具：pan, zoom
+        this.spotEditActive = false;
+        this.spotEditTool = 'brush';
+        this.brushRadiusPx = 18;
+        this.selectedSpotIds = new Set();
+        this.previewRemoveSpotIds = new Set();
+        this.isBrushingSpots = false;
+        this.brushPreview = null;
         
         // MLC开口编辑状态
         this.mlcOpeningTool = null;        // 'magic-brush', 'shape', null
@@ -142,7 +152,7 @@ class ProtonBeamEyeViewComponent {
                         <div class="bev-view-tools" style="${this.options.showToolbar ? 'display:none;' : ''}">
                             <button class="bev-view-tool-btn" data-tool="zoom" title="缩放"><span class="mozi-view-icon mozi-view-icon-zoom" aria-hidden="true"></span></button>
                             <button class="bev-view-tool-btn" data-tool="pan" title="平移"><i class="fas fa-arrows-alt"></i></button>
-                            <button class="bev-view-tool-btn" data-tool="maximize" title="全屏"><span class="mozi-view-icon mozi-view-icon-maximize" aria-hidden="true"></span></button>
+                            ${this.options.showMaximize ? '<button class="bev-view-tool-btn" data-tool="maximize" title="全屏"><span class="mozi-view-icon mozi-view-icon-maximize" aria-hidden="true"></span></button>' : ''}
                         </div>
                         
                         <!-- 主视图canvas -->
@@ -231,9 +241,11 @@ class ProtonBeamEyeViewComponent {
                     <button class="toolbar-btn-svg" id="${this.containerId}-pan" title="平移" data-active="${this.currentTool === 'pan'}">
                         <span class="mozi-view-icon mozi-view-icon-pan" aria-hidden="true"></span>
                     </button>
+                    ${this.options.showMaximize ? `
                     <button class="toolbar-btn-svg" id="${this.containerId}-maximize" title="全屏" data-active="${this.isFullscreen}">
                         <span class="mozi-view-icon mozi-view-icon-maximize" aria-hidden="true"></span>
                     </button>
+                    ` : ''}
                 </div>
             </div>
         `;
@@ -259,9 +271,11 @@ class ProtonBeamEyeViewComponent {
                     <button class="toolbar-btn-svg" id="${this.containerId}-pan" title="平移" data-active="${this.currentTool === 'pan'}">
                         <span class="mozi-view-icon mozi-view-icon-pan" aria-hidden="true"></span>
                     </button>
+                    ${this.options.showMaximize ? `
                     <button class="toolbar-btn-svg" id="${this.containerId}-maximize" title="全屏" data-active="${this.isFullscreen}">
                         <span class="mozi-view-icon mozi-view-icon-maximize" aria-hidden="true"></span>
                     </button>
+                    ` : ''}
                 </div>
             </div>
         `;
@@ -360,6 +374,11 @@ class ProtonBeamEyeViewComponent {
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
 
+            if (this.options.spotEditMode && this.spotEditActive) {
+                this.handleSpotEditPointerDown(x, y, e);
+                return;
+            }
+
             // 如果正在编辑MLC开口，处理MLC编辑逻辑
             if (this.isEditingMLCOpening && this.mlcOpeningTool) {
                 // 检查当前射束的mlc状态是否为static（魔术刷前置条件）
@@ -408,6 +427,11 @@ class ProtonBeamEyeViewComponent {
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
             
+            if (this.options.spotEditMode && this.spotEditActive) {
+                this.handleSpotEditPointerMove(x, y);
+                return;
+            }
+
             // 如果正在编辑MLC开口，处理MLC编辑逻辑
             if (this.isEditingMLCOpening && this.mlcOpeningTool) {
                 if (this.isDragging && this.mlcOpeningStartPos) {
@@ -486,6 +510,13 @@ class ProtonBeamEyeViewComponent {
         });
 
         this.canvas.addEventListener('mouseup', (e) => {
+            if (this.options.spotEditMode && this.spotEditActive) {
+                this.isBrushingSpots = false;
+                this.brushPreview = null;
+                this.renderAll();
+                return;
+            }
+
             // 如果正在编辑MLC开口，完成编辑
             if (this.isEditingMLCOpening && this.mlcOpeningTool && this.isDragging) {
                 const rect = this.canvas.getBoundingClientRect();
@@ -522,7 +553,10 @@ class ProtonBeamEyeViewComponent {
             this.isDragging = false;
             this.isDraggingIso = false;
             this.isZooming = false;
+            this.isBrushingSpots = false;
+            this.brushPreview = null;
             this.canvas.style.cursor = 'default';
+            if (this.options.spotEditMode) this.renderAll();
         });
 
         // 滚轮缩放
@@ -619,6 +653,7 @@ class ProtonBeamEyeViewComponent {
     setTool(tool) {
         if (tool !== 'zoom' && tool !== 'pan') return;
         this.currentTool = tool;
+        this.spotEditActive = false;
         this.canvas.style.cursor = tool === 'pan' ? 'grab' : 'zoom-in';
 
         const zoomBtn = document.getElementById(`${this.containerId}-zoom`);
@@ -930,8 +965,11 @@ class ProtonBeamEyeViewComponent {
     setEnergyLayer(index) {
         this.selectedEnergyLayerIndex = index;
         const totalLayers = this.energyLayers.length || 13;
+        this.selectedSpotIds = new Set();
+        this.beamSpots = this.beamSpotsByLayer[this.selectedEnergyLayerIndex] || [];
         this.updateInfoDisplay();
         this.renderAll();
+        this.emitSpotSelection();
     }
 
     setCurrentCT(ctInfo) {
@@ -1059,6 +1097,10 @@ class ProtonBeamEyeViewComponent {
         if (this.isEditingMLCOpening && this.mlcOpeningTool) {
             this.renderMLCOpeningTool();
         }
+
+        if (this.options.spotEditMode && this.brushPreview) {
+            this.renderBrushPreview();
+        }
     }
     
     /**
@@ -1171,6 +1213,11 @@ class ProtonBeamEyeViewComponent {
         
         // 获取当前能量层的束斑
         const currentLayerSpots = this.beamSpotsByLayer[currentLayer] || [];
+
+        if (this.options.spotEditMode) {
+            this.renderEditableBeamSpots(currentLayerSpots);
+            return;
+        }
         
         // 只渲染当前能量层的束斑
         currentLayerSpots.forEach(spot => {
@@ -1188,6 +1235,126 @@ class ProtonBeamEyeViewComponent {
             this.ctx.lineWidth = 0.5;
             this.ctx.stroke();
         });
+    }
+
+    renderEditableBeamSpots(spots) {
+        spots.forEach((spot) => {
+            const selected = this.selectedSpotIds.has(spot.id);
+            if (!(spot.mu > 0)) {
+                this.ctx.strokeStyle = selected ? '#249BD9' : '#c8c8c8';
+                this.ctx.lineWidth = selected ? 1.6 : 1.2;
+                this.ctx.beginPath();
+                this.ctx.moveTo(spot.x - 4, spot.y - 4);
+                this.ctx.lineTo(spot.x + 4, spot.y + 4);
+                this.ctx.moveTo(spot.x + 4, spot.y - 4);
+                this.ctx.lineTo(spot.x - 4, spot.y + 4);
+                this.ctx.stroke();
+                return;
+            }
+            const previewRemove = this.previewRemoveSpotIds.has(spot.id);
+            this.ctx.fillStyle = selected ? '#ffffff' : '#d8d8d8';
+            this.ctx.beginPath();
+            this.ctx.arc(spot.x, spot.y, 4, 0, Math.PI * 2);
+            this.ctx.fill();
+            if (previewRemove) {
+                this.ctx.strokeStyle = '#e2a23a';
+                this.ctx.lineWidth = 2;
+                this.ctx.stroke();
+            } else if (selected) {
+                this.ctx.strokeStyle = '#249BD9';
+                this.ctx.lineWidth = 2;
+                this.ctx.stroke();
+            }
+        });
+    }
+
+    canvasToWorld(x, y) {
+        return {
+            x: (x - this.canvas.width / 2 - this.panX) / this.zoom,
+            y: (y - this.canvas.height / 2 - this.panY) / this.zoom
+        };
+    }
+
+    getCurrentLayerSpots() {
+        return this.beamSpotsByLayer[this.selectedEnergyLayerIndex] || [];
+    }
+
+    collectSpotsNear(world, radius) {
+        return this.getCurrentLayerSpots().filter((spot) => {
+            const dx = spot.x - world.x;
+            const dy = spot.y - world.y;
+            return Math.sqrt(dx * dx + dy * dy) <= radius;
+        });
+    }
+
+    emitSpotSelection() {
+        if (typeof this.options.onSpotSelectionChange === 'function') {
+            this.options.onSpotSelectionChange(Array.from(this.selectedSpotIds));
+        }
+    }
+
+    handleSpotEditPointerDown(x, y, event) {
+        const world = this.canvasToWorld(x, y);
+        if (this.spotEditTool === 'brush') {
+            this.isBrushingSpots = true;
+            this.brushPreview = { x, y };
+            if (!event.shiftKey) this.selectedSpotIds = new Set();
+            this.collectSpotsNear(world, this.brushRadiusPx).forEach((spot) => this.selectedSpotIds.add(spot.id));
+            this.emitSpotSelection();
+            this.renderAll();
+            return;
+        }
+        const hit = this.collectSpotsNear(world, 8 / this.zoom)[0];
+        if (!event.shiftKey) this.selectedSpotIds = new Set();
+        if (hit) {
+            if (event.shiftKey && this.selectedSpotIds.has(hit.id)) this.selectedSpotIds.delete(hit.id);
+            else this.selectedSpotIds.add(hit.id);
+        }
+        this.emitSpotSelection();
+        this.renderAll();
+    }
+
+    handleSpotEditPointerMove(x, y) {
+        this.brushPreview = this.spotEditTool === 'brush' ? { x, y } : null;
+        if (this.isBrushingSpots && this.spotEditTool === 'brush') {
+            const world = this.canvasToWorld(x, y);
+            this.collectSpotsNear(world, this.brushRadiusPx).forEach((spot) => this.selectedSpotIds.add(spot.id));
+            this.emitSpotSelection();
+        }
+        this.canvas.style.cursor = 'crosshair';
+        this.renderAll();
+    }
+
+    renderBrushPreview() {
+        if (!this.brushPreview || !this.canvas) return;
+        this.ctx.save();
+        this.ctx.strokeStyle = 'rgba(36,155,217,.85)';
+        this.ctx.lineWidth = 1;
+        this.ctx.beginPath();
+        this.ctx.arc(this.brushPreview.x, this.brushPreview.y, this.brushRadiusPx * this.zoom, 0, Math.PI * 2);
+        this.ctx.stroke();
+        this.ctx.restore();
+    }
+
+    setSpotEditState({ active, tool, brushDiameterCm, brushRadiusCm, selectedIds } = {}) {
+        if (typeof active === 'boolean') this.spotEditActive = active;
+        if (tool === 'point' || tool === 'brush') this.spotEditTool = tool;
+        if (typeof brushDiameterCm === 'number') this.brushRadiusPx = Math.max(3, brushDiameterCm * 5);
+        else if (typeof brushRadiusCm === 'number') this.brushRadiusPx = Math.max(6, brushRadiusCm * 10);
+        if (Array.isArray(selectedIds)) this.selectedSpotIds = new Set(selectedIds);
+        if (this.canvas) this.canvas.style.cursor = this.spotEditActive ? 'crosshair' : (this.currentTool === 'pan' ? 'grab' : 'default');
+        this.renderAll();
+    }
+
+    setBeamSpotsByLayer(spotsByLayer) {
+        this.beamSpotsByLayer = spotsByLayer || {};
+        this.beamSpots = this.beamSpotsByLayer[this.selectedEnergyLayerIndex] || [];
+        this.renderAll();
+    }
+
+    setPreviewRemoveSpotIds(ids) {
+        this.previewRemoveSpotIds = new Set(Array.isArray(ids) ? ids : []);
+        this.renderAll();
     }
 
     renderBlock() {

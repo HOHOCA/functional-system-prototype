@@ -8,6 +8,7 @@ class DOSEComponent {
             onGlobalVisibilityToggle: options.onGlobalVisibilityToggle || null,
             onFillToggle: options.onFillToggle || null,
             onBoldToggle: options.onBoldToggle || null,
+            visibilityOnly: false,
             ...options
         };
         
@@ -72,10 +73,13 @@ class DOSEComponent {
     render() {
         if (!this.container) return;
         
+        const visibilityOnly = !!this.options.visibilityOnly;
+        const readonlyAttr = visibilityOnly ? 'readonly' : '';
         this.container.innerHTML = `
             <div class="dose-panel-container">
                 <!-- 参考值区域 -->
                 <div class="dose-reference-section">
+                    ${visibilityOnly ? '' : `
                     <div class="dose-reference-row">
                         <label class="dose-label">参考值</label>
                         <div class="dose-reference-inputs">
@@ -90,17 +94,19 @@ class DOSEComponent {
                             <span class="dose-unit">cGy</span>
                         </div>
                     </div>
+                    `}
                     <div class="dose-current-max-row">
                         <label class="dose-label dose-label-wide">当前最大值</label>
                         <div class="dose-max-input-wrap">
                             <input type="number" class="dose-input dose-max-input" 
                                    id="${this.options.prefix}doseCurrentMax" 
-                                   value="${this.currentMax.toFixed(2)}" step="0.01">
+                                   value="${this.currentMax.toFixed(2)}" step="0.01" ${readonlyAttr}>
                             <span class="dose-unit">cGy</span>
                         </div>
                     </div>
                 </div>
                 
+                ${visibilityOnly ? '' : `
                 <!-- 剂量模板区域 -->
                 <div class="dose-template-section">
                     <label class="dose-label">剂量模板</label>
@@ -115,6 +121,7 @@ class DOSEComponent {
                         </button>
                     </div>
                 </div>
+                `}
                 
                 <!-- 剂量等级表格 -->
                 <div class="dose-levels-section">
@@ -143,13 +150,13 @@ class DOSEComponent {
                                         <input type="number" class="dose-level-input dose-level-percent" 
                                                value="${level.percent.toFixed(2)}" 
                                                step="0.01" 
-                                               data-index="${index}">
+                                               data-index="${index}" ${readonlyAttr}>
                                     </td>
                                     <td class="dose-cgy-cell">
                                         <input type="number" class="dose-level-input dose-level-cgy" 
                                                value="${level.cgy.toFixed(2)}" 
                                                step="0.01" 
-                                               data-index="${index}">
+                                               data-index="${index}" ${readonlyAttr}>
                                     </td>
                                 </tr>
                             `).join('')}
@@ -157,6 +164,7 @@ class DOSEComponent {
                     </table>
                 </div>
 
+                ${visibilityOnly ? '' : `
                 <!-- 操作按钮区域（ICON：填充 / 加粗 / 添加 / 删除 / 剂量转勾画） -->
                 <div class="dose-actions-section">
                     <button class="dose-action-btn dose-tool-fill ${this.fillEnabled ? 'active' : ''}" 
@@ -191,6 +199,7 @@ class DOSEComponent {
                         <i class="dose-tool-icon"></i>
                     </button>
                 </div>
+                `}
             </div>
         `;
     }

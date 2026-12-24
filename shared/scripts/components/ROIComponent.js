@@ -9,6 +9,7 @@ class ROIComponent {
             onROIMove: options.onROIMove || null, // ROI移动回调
             onMoveModeActivated: options.onMoveModeActivated || null, // 移动模式激活回调
             onMoveModeDeactivated: options.onMoveModeDeactivated || null, // 移动模式退出回调
+            listOnly: false,
             ...options
         };
         this.isMoveMode = false; // 移动模式状态
@@ -423,7 +424,7 @@ class ROIComponent {
                     </div>
                 </div>
             </div>
-            
+            ${this.options.listOnly ? '' : `
             <div class="roi-toolbar-section">
                 <div class="roi-toolbar">
                     <button class="roi-tool-btn roi-tool-visibility" id="${this.options.prefix}roi-visibility-all-btn" title="全部显示/全部隐藏">
@@ -531,6 +532,7 @@ class ROIComponent {
                     </div>
                 </div>
             </div>
+            `}
             </div>
         `;
     }
@@ -582,6 +584,7 @@ class ROIComponent {
             item.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                if (this.options.listOnly) return;
                 
                 // 选中当前ROI
                 roiItems.forEach(ri => ri.classList.remove('active'));
@@ -1233,6 +1236,60 @@ class ROIComponent {
             headerEyeIcon.className = 'mozi-ui-icon mozi-ui-icon-eye-slash roi-header-eye';
             headerEyeIcon.style.color = '#888';
         }
+    }
+
+    // 在靶区分类中新增或选中一条 ROI，并同步名称、类型
+    upsertTargetRoi(name, options = {}) {
+        const container = document.getElementById(this.containerId);
+        if (!container || !name) return null;
+
+        const color = options.color || '#ff4d4f';
+        const type = options.type || 'PTV';
+            const safeName = (window.CSS && typeof CSS.escape === 'function') ? CSS.escape(name) : String(name).replace(/"/g, '');
+            let item = container.querySelector(`.roi-item[data-roi="${safeName}"]`);
+        const category = container.querySelector('.roi-category[data-category="target"] .roi-category-content');
+        if (!item && category) {
+            item = document.createElement('div');
+            item.className = 'roi-item';
+            item.setAttribute('data-roi', name);
+            item.innerHTML = `
+                <span class="mozi-ui-icon mozi-ui-icon-eye roi-visibility"></span>
+                <div class="roi-color" style="background: ${color};"></div>
+                <span class="roi-name">${name}</span>
+                <span class="mozi-ui-icon mozi-ui-icon-user roi-type-icon"></span>
+            `;
+            category.appendChild(item);
+            item.addEventListener('click', (e) => {
+                e.stopPropagation();
+                container.querySelectorAll('.roi-item').forEach((ri) => ri.classList.remove('active'));
+                item.classList.add('active');
+                this.syncRoiProperties(name, type, color);
+                if (this.options.onROISelect) this.options.onROISelect(name, item);
+            });
+        }
+
+        const title = container.querySelector('.roi-category[data-category="target"] .roi-category-title');
+        if (title) {
+            const count = container.querySelectorAll('.roi-category[data-category="target"] .roi-item').length;
+            title.textContent = `靶区(${count})`;
+        }
+
+        container.querySelectorAll('.roi-item').forEach((ri) => ri.classList.remove('active'));
+        if (item) item.classList.add('active');
+        this.syncRoiProperties(name, type, color);
+        if (this.options.onROISelect) this.options.onROISelect(name, item);
+        return item;
+    }
+
+    syncRoiProperties(name, type, color) {
+        const container = document.getElementById(this.containerId);
+        if (!container) return;
+        const nameInput = container.querySelector('.roi-text-input');
+        if (nameInput) nameInput.value = name;
+        const colorDot = container.querySelector('.roi-color-indicator');
+        if (colorDot && color) colorDot.style.background = color;
+        const typeSelect = container.querySelector('.roi-property-item .roi-select');
+        if (typeSelect && type) typeSelect.value = type;
     }
 
     // 销毁组件
