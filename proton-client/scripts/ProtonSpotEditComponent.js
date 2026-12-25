@@ -53,6 +53,7 @@ class ProtonSpotEditComponent {
                 spotsByBeam[beam.id][layer.index] = this.buildGridSpots(layer.index, beamIndex);
                 this.syncLayerFromSpots(layer, spotsByBeam[beam.id][layer.index]);
             });
+            this.syncLayerWeights(layersByBeam[beam.id]);
         });
         return { beams, layersByBeam, spotsByBeam };
     }
@@ -134,15 +135,57 @@ class ProtonSpotEditComponent {
         layer.maxSpotJump = live.length ? Number(Math.max(...live.map((spot) => spot.mu)).toFixed(4)) : 0;
     }
 
-    layerSummary(layers, spotsByLayer) {
-        const all = layers.flatMap((layer) => spotsByLayer[layer.index] || []);
-        const live = all.filter((spot) => spot.mu > 0);
+    syncLayerWeights(layers) {
+        const totalMu = layers.reduce((sum, layer) => sum + (Number(layer.mu) || 0), 0);
+        layers.forEach((layer) => {
+            layer.weightPercent = totalMu > 0 ? Number((((Number(layer.mu) || 0) / totalMu) * 100).toFixed(2)) : 0;
+        });
+    }
+
+    layerSummary(layers) {
+        const liveLayers = layers.filter((layer) => (Number(layer.spotCount) || 0) > 0);
+        const mins = liveLayers.map((layer) => Number(layer.minSpotJump)).filter((value) => Number.isFinite(value));
+        const maxs = liveLayers.map((layer) => Number(layer.maxSpotJump)).filter((value) => Number.isFinite(value));
         return {
             energyLayerTotal: layers.length,
-            spotCountTotal: live.length,
-            minSpotMu: live.length ? Math.min(...live.map((spot) => spot.mu)).toFixed(4) : '0.0000',
-            maxSpotMu: live.length ? Math.max(...live.map((spot) => spot.mu)).toFixed(4) : '0.0000'
+            spotCountTotal: layers.reduce((sum, layer) => sum + (Number(layer.spotCount) || 0), 0),
+            minSpotMu: mins.length ? Math.min(...mins).toFixed(4) : '0.0000',
+            maxSpotMu: maxs.length ? Math.max(...maxs).toFixed(4) : '0.0000'
         };
+    }
+
+    syncDisplayedLayerParams() {
+        this.state.beams.forEach((beam) => {
+            const layers = this.state.layersByBeam[beam.id] || [];
+            const spotsByLayer = this.state.spotsByBeam[beam.id] || {};
+            layers.forEach((layer) => {
+                this.syncLayerFromSpots(layer, spotsByLayer[layer.index] || []);
+            });
+            this.syncLayerWeights(layers);
+        });
+    }
+
+    removeZeroMuLayers() {
+        this.state.beams.forEach((beam) => {
+            const layers = this.state.layersByBeam[beam.id] || [];
+            const spotsByLayer = this.state.spotsByBeam[beam.id] || {};
+            this.state.layersByBeam[beam.id] = layers.filter((layer) => {
+                const spots = spotsByLayer[layer.index] || [];
+                const keep = spots.some((spot) => spot.mu > 0);
+                if (!keep) delete spotsByLayer[layer.index];
+                return keep;
+            });
+        });
+    }
+
+    syncBevEnergyLayers() {
+        if (!this.bevComponent) return;
+        const layers = this.currentLayers();
+        this.bevComponent.setEnergyLayers(layers.map((layer) => ({
+            energy: layer.energyMeV,
+            energyMeV: layer.energyMeV
+        })));
+        if (layers.length) this.bevComponent.setEnergyLayer(this.selectedLayerIndex);
     }
 
     totalMu(state) {
@@ -281,7 +324,7 @@ class ProtonSpotEditComponent {
                         <div class="pse-layers" id="pseLayerHost"></div>
                     </div>
                 </div>
-                <div class="pse-hint">改完束斑后点「刷新剂量」，只更新弹窗里的剂量。确认前主界面剂量不变。</div>
+                <div class="pse-hint">改完束斑后点「刷新剂量」，更新弹窗里的剂量和能量层参数，并去掉 MU 都为 0 的能量层。确认前主界面剂量不变。</div>
                 <div class="pse-footer">
                     <button type="button" class="pse-btn" data-role="cancel">取消</button>
                     <button type="button" class="pse-btn ok" data-role="confirm">确认</button>
@@ -335,7 +378,7 @@ class ProtonSpotEditComponent {
                     return;
                 }
                 this.selectedBeamId = beam.id;
-                this.selectedLayerIndex = Math.min(this.selectedLayerIndex, this.currentLayers().length - 1);
+                this.selectedLayerIndex = Math.max(0, Math.min(this.selectedLayerIndex, this.currentLayers().length - 1));
                 this.selectedSpotIds = [];
                 this.renderBeamList();
                 this.refreshEnergyLayers();
@@ -444,8 +487,7 @@ class ProtonSpotEditComponent {
 
     refreshEnergyLayers(create) {
         const layers = this.currentLayers();
-        const spotsByLayer = this.state.spotsByBeam[this.selectedBeamId];
-        const summary = this.layerSummary(layers, spotsByLayer);
+        const summary = this.layerSummary(layers);
         if (create || !this.energyLayerComponent) {
             this.energyLayerComponent = new ProtonEnergyLayerListComponentPBS('pseLayerHost', {
                 prefix: 'pse-',
@@ -537,8 +579,6 @@ class ProtonSpotEditComponent {
         this.currentSpots().forEach((spot) => {
             if (this.selectedSpotIds.includes(spot.id)) spot.mu = Number(mu.toFixed(2));
         });
-        this.syncLayerFromSpots(this.currentLayer(), this.currentSpots());
-        this.refreshEnergyLayers();
         this.pushSpotsToBev();
         this.syncBevEditState();
         this.refreshSelectionUi();
@@ -614,10 +654,8 @@ class ProtonSpotEditComponent {
             const hits = this.collectLowWeightHits(this.readLowWeightForm(wrap));
             hits.forEach((hit) => {
                 hit.spot.mu = 0;
-                this.syncLayerFromSpots(hit.layer, this.state.spotsByBeam[hit.beamId][hit.layer.index] || []);
             });
             this.closeLowWeightDialog(wrap);
-            this.refreshEnergyLayers();
             this.pushSpotsToBev();
             this.syncBevEditState();
             this.syncRefreshDoseButton();
@@ -723,17 +761,12 @@ class ProtonSpotEditComponent {
         if (layers.length <= 1) return;
         const layer = this.currentLayer();
         const run = () => {
-            const idx = this.selectedLayerIndex;
-            const removed = layers.splice(idx, 1)[0];
-            delete this.state.spotsByBeam[this.selectedBeamId][removed.index];
-            this.selectedLayerIndex = Math.min(idx, layers.length - 1);
+            this.currentSpots().forEach((spot) => {
+                spot.mu = 0;
+            });
             this.selectedSpotIds = [];
-            this.refreshEnergyLayers();
-            if (this.bevComponent) {
-                this.bevComponent.setEnergyLayers(layers.map((item) => ({ energy: item.energyMeV, energyMeV: item.energyMeV })));
-                this.bevComponent.setEnergyLayer(this.selectedLayerIndex);
-            }
             this.pushSpotsToBev();
+            this.syncBevEditState();
             this.refreshSelectionUi();
             this.syncRefreshDoseButton();
         };
@@ -799,9 +832,26 @@ class ProtonSpotEditComponent {
         if (this.doseRefreshing || !this.isDoseDirty()) return;
         this.doseRefreshing = true;
         this.syncRefreshDoseButton();
+        const currentLayerIndex = this.currentLayer() ? this.currentLayer().index : null;
+        const previousIndex = this.selectedLayerIndex;
+        this.syncDisplayedLayerParams();
+        this.removeZeroMuLayers();
+        const layers = this.currentLayers();
+        if (!layers.length) {
+            this.selectedLayerIndex = 0;
+        } else {
+            const found = layers.findIndex((layer) => layer.index === currentLayerIndex);
+            this.selectedLayerIndex = found >= 0 ? found : Math.min(previousIndex, layers.length - 1);
+        }
+        this.selectedSpotIds = [];
         const current = this.totalMu(this.state);
         this.doseScale = this.baselineMuTotal > 0 ? Math.max(0.35, current / this.baselineMuTotal) : 1;
         if (this.axialComponent) this.axialComponent.loadDoseData(this.buildDoseImage(this.doseScale));
+        this.refreshEnergyLayers();
+        this.syncBevEnergyLayers();
+        this.pushSpotsToBev();
+        this.syncBevEditState();
+        this.refreshSelectionUi();
         this.doseBaselineKey = this.doseStateKey();
         this.doseRefreshing = false;
         this.syncRefreshDoseButton();

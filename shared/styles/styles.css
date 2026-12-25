@@ -12012,6 +12012,109 @@ body {
     white-space: nowrap;
 }
 
+.roi-derived-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.roi-derived-icon {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #5aa469;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.15);
+}
+
+.roi-derived-icon.is-need-update { background: #d4a017; }
+.roi-derived-icon.is-manual { background: #c46b6b; }
+
+.roi-derived-caret {
+    border: none;
+    background: transparent;
+    color: #9a9a9a;
+    cursor: pointer;
+    font-size: 10px;
+    line-height: 1;
+    padding: 0 2px;
+}
+
+.roi-derived-menu {
+    min-width: 132px;
+    background: #2a2a2a;
+    border: 1px solid #3f3f3f;
+    border-radius: 4px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+    padding: 4px 0;
+}
+
+.roi-derived-menu-item {
+    display: block;
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: #e6e6e6;
+    text-align: left;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.roi-derived-menu-item:hover:not(:disabled) { background: rgba(255,255,255,0.06); }
+.roi-derived-menu-item:disabled { color: #777; cursor: not-allowed; }
+
+.roi-batch-update-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 10040;
+    background: rgba(0,0,0,0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.roi-batch-update-dialog {
+    width: min(420px, calc(100vw - 48px));
+    background: #1f1f1f;
+    border: 1px solid #3f3f3f;
+    border-radius: 6px;
+    color: #ddd;
+}
+
+.roi-batch-update-header,
+.roi-batch-update-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: #262626;
+}
+
+.roi-batch-update-header button,
+.roi-batch-update-footer button {
+    border: 1px solid #8a8a8a;
+    background: transparent;
+    color: #eaeaea;
+    border-radius: 4px;
+    height: 30px;
+    padding: 0 12px;
+    cursor: pointer;
+}
+
+.roi-batch-update-footer { justify-content: flex-end; gap: 8px; }
+.roi-batch-update-footer .primary { background: #249BD9; border-color: #249BD9; color: #fff; }
+.roi-batch-update-body { padding: 10px 14px; max-height: 240px; overflow: auto; }
+.roi-batch-update-row {
+    display: grid;
+    grid-template-columns: 20px 1fr 72px;
+    gap: 8px;
+    align-items: center;
+    min-height: 30px;
+    font-size: 12px;
+}
+
 .roi-type-icon {
     flex-shrink: 0;
 }

@@ -1350,7 +1350,7 @@ class ProtonBeamListComponentPBSArc {
                     <td>${this.renderSelectCell('direction', b.direction, this.directionOptions)}</td>
                     <td>${this.renderInputCell('couch', b.couch, { align: 'right' })}</td>
                     <td>${this.renderSelectCell('target', b.target, this.targetOptions)}</td>
-                    <td>${this.renderSelectCell('iso', b.iso, this.isoOptions)}</td>
+                    <td>${this.renderIsoSelectCell(b.iso)}</td>
                     <td>${this.renderInputCell('x', b.x, { align: 'right' })}</td>
                     <td>${this.renderInputCell('y', b.y, { align: 'right' })}</td>
                     <td>${this.renderInputCell('z', b.z, { align: 'right' })}</td>
@@ -1387,6 +1387,17 @@ class ProtonBeamListComponentPBSArc {
             return `<option value="${this.escapeAttr(opt)}" ${selected}>${this.escapeHtml(opt)}</option>`;
         }).join('');
         return `<select class="proton-beam-cell-control" data-field="${field}">${htmlOptions}</select>`;
+    }
+
+    renderIsoSelectCell(value) {
+        const v = value ?? '';
+        const options = ['', ...this.isoOptions];
+        const htmlOptions = options.map((opt) => {
+            const selected = String(opt) === String(v) ? 'selected' : '';
+            const label = opt === '' ? '—' : opt;
+            return `<option value="${this.escapeAttr(opt)}" ${selected}>${this.escapeHtml(label)}</option>`;
+        }).join('');
+        return `<select class="proton-beam-cell-control" data-field="iso">${htmlOptions}</select>`;
     }
 
     escapeAttr(str) {

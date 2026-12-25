@@ -15,12 +15,15 @@ class ROIComponent {
         this.isMoveMode = false; // 移动模式状态
         this.moveModeHandlers = null; // 移动模式事件处理器
         this.contextMenu = null; // 右键菜单元素
+        this.derivedMenu = null;
+        this.batchUpdateModal = null;
         this.init();
     }
 
     init() {
         this.render();
         this.bindEvents();
+        this.bindDerivedUi();
         // 初始化表头眼睛图标状态
         setTimeout(() => {
             this.updateHeaderEyeIcon();
@@ -640,6 +643,11 @@ class ROIComponent {
                     this.handleMoveROI(button);
                     return;
                 }
+
+                if (buttonId === `${this.options.prefix}roi-batch-update-btn`) {
+                    this.openBatchUpdateModal();
+                    return;
+                }
                 
                 // 触发回调
                 if (this.options.onToolClick) {
@@ -651,6 +659,7 @@ class ROIComponent {
         // 点击其他地方关闭右键菜单
         document.addEventListener('click', () => {
             this.hideContextMenu();
+            this.hideDerivedMenu();
         });
 
         // 勾画类型下拉菜单
@@ -1259,13 +1268,13 @@ class ROIComponent {
                 <span class="mozi-ui-icon mozi-ui-icon-user roi-type-icon"></span>
             `;
             category.appendChild(item);
-            item.addEventListener('click', (e) => {
-                e.stopPropagation();
-                container.querySelectorAll('.roi-item').forEach((ri) => ri.classList.remove('active'));
-                item.classList.add('active');
-                this.syncRoiProperties(name, type, color);
-                if (this.options.onROISelect) this.options.onROISelect(name, item);
-            });
+            this.bindRoiItem(item);
+        }
+
+        if (options.derived) {
+            this.applyDerivedState(name, options.derived);
+        } else if (options.derived === null) {
+            this.clearDerivedState(name);
         }
 
         const title = container.querySelector('.roi-category[data-category="target"] .roi-category-title');
@@ -1274,10 +1283,12 @@ class ROIComponent {
             title.textContent = `靶区(${count})`;
         }
 
-        container.querySelectorAll('.roi-item').forEach((ri) => ri.classList.remove('active'));
-        if (item) item.classList.add('active');
-        this.syncRoiProperties(name, type, color);
-        if (this.options.onROISelect) this.options.onROISelect(name, item);
+        if (options.select !== false) {
+            container.querySelectorAll('.roi-item').forEach((ri) => ri.classList.remove('active'));
+            if (item) item.classList.add('active');
+            this.syncRoiProperties(name, type, color);
+            if (this.options.onROISelect) this.options.onROISelect(name, item);
+        }
         return item;
     }
 
@@ -1292,8 +1303,220 @@ class ROIComponent {
         if (typeSelect && type) typeSelect.value = type;
     }
 
+    bindRoiItem(item) {
+        if (!item || item.dataset.roiBound === '1') return;
+        item.dataset.roiBound = '1';
+        const container = document.getElementById(this.containerId);
+        item.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!container) return;
+            container.querySelectorAll('.roi-item').forEach((ri) => ri.classList.remove('active'));
+            item.classList.add('active');
+            const roiName = item.getAttribute('data-roi');
+            this.syncRoiProperties(roiName, 'PTV', item.querySelector('.roi-color')?.style.background);
+            if (this.options.onROISelect) this.options.onROISelect(roiName, item);
+        });
+        item.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (this.options.listOnly) return;
+            if (container) {
+                container.querySelectorAll('.roi-item').forEach((ri) => ri.classList.remove('active'));
+            }
+            item.classList.add('active');
+            this.showContextMenu(e, item);
+        });
+        const eye = item.querySelector('.roi-visibility');
+        if (eye) {
+            eye.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const isVisible = eye.classList.contains('visible');
+                eye.className = isVisible
+                    ? 'mozi-ui-icon mozi-ui-icon-eye-slash roi-visibility'
+                    : 'mozi-ui-icon mozi-ui-icon-eye roi-visibility visible';
+                this.updateHeaderEyeIcon();
+            });
+        }
+    }
+
+    derivedStatusLabel(status) {
+        if (status === 'need-update') return '需要更新';
+        if (status === 'manual') return '手动覆盖';
+        return '最新';
+    }
+
+    applyDerivedState(name, info) {
+        const container = document.getElementById(this.containerId);
+        if (!container || !name || !info) return;
+        const safeName = (window.CSS && typeof CSS.escape === 'function') ? CSS.escape(name) : String(name).replace(/"/g, '');
+        const item = container.querySelector(`.roi-item[data-roi="${safeName}"]`);
+        if (!item) return;
+        item.dataset.derived = '1';
+        item.dataset.derivedStatus = info.status || 'latest';
+        item.dataset.derivedSource = info.sourceRoi || '';
+        item.dataset.derivedBeam = info.beamName || '';
+        item.dataset.derivedKind = info.kind || 'rtv';
+        let wrap = item.querySelector('.roi-derived-wrap');
+        if (!wrap) {
+            wrap = document.createElement('span');
+            wrap.className = 'roi-derived-wrap';
+            wrap.innerHTML = `
+                <span class="roi-derived-icon" aria-hidden="true"></span>
+                <button type="button" class="roi-derived-caret" title="衍生操作">▾</button>
+            `;
+            item.appendChild(wrap);
+            wrap.querySelector('.roi-derived-caret').addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.showDerivedMenu(e, item);
+            });
+        }
+        const icon = wrap.querySelector('.roi-derived-icon');
+        const status = info.status || 'latest';
+        icon.className = `roi-derived-icon is-${status}`;
+        const source = info.sourceRoi || '—';
+        const beam = info.beamName ? `；射束：${info.beamName}` : '';
+        wrap.title = `${this.derivedStatusLabel(status)}\n源ROI：${source}${beam}`;
+        this.bindRoiItem(item);
+    }
+
+    clearDerivedState(name) {
+        const container = document.getElementById(this.containerId);
+        if (!container || !name) return;
+        const safeName = (window.CSS && typeof CSS.escape === 'function') ? CSS.escape(name) : String(name).replace(/"/g, '');
+        const item = container.querySelector(`.roi-item[data-roi="${safeName}"]`);
+        if (!item) return;
+        delete item.dataset.derived;
+        delete item.dataset.derivedStatus;
+        delete item.dataset.derivedSource;
+        delete item.dataset.derivedBeam;
+        delete item.dataset.derivedKind;
+        item.querySelector('.roi-derived-wrap')?.remove();
+    }
+
+    bindDerivedUi() {
+        const container = document.getElementById(this.containerId);
+        if (!container) return;
+        container.querySelectorAll('.roi-item').forEach((item) => {
+            item.dataset.roiBound = '1';
+        });
+    }
+
+    hideDerivedMenu() {
+        if (this.derivedMenu) {
+            this.derivedMenu.remove();
+            this.derivedMenu = null;
+        }
+    }
+
+    showDerivedMenu(e, item) {
+        this.hideDerivedMenu();
+        this.hideContextMenu();
+        const status = item.dataset.derivedStatus || 'latest';
+        const kind = item.dataset.derivedKind || 'rtv';
+        const name = item.getAttribute('data-roi');
+        const menu = document.createElement('div');
+        menu.className = 'roi-derived-menu';
+        const editDisabled = kind === 'rtv';
+        const updateDisabled = status === 'latest';
+        menu.innerHTML = `
+            <button type="button" class="roi-derived-menu-item" data-action="edit" ${editDisabled ? 'disabled' : ''}>编辑</button>
+            <button type="button" class="roi-derived-menu-item" data-action="update" ${updateDisabled ? 'disabled' : ''}>更新</button>
+            <button type="button" class="roi-derived-menu-item" data-action="cancel">取消衍生逻辑</button>
+        `;
+        menu.style.position = 'fixed';
+        menu.style.left = `${e.clientX}px`;
+        menu.style.top = `${e.clientY}px`;
+        menu.style.zIndex = '10020';
+        document.body.appendChild(menu);
+        this.derivedMenu = menu;
+        menu.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const btn = event.target.closest('[data-action]');
+            if (!btn || btn.disabled) return;
+            const action = btn.getAttribute('data-action');
+            this.hideDerivedMenu();
+            if (action === 'update' && typeof this.options.onDerivedUpdate === 'function') {
+                this.options.onDerivedUpdate(name, item);
+            }
+            if (action === 'cancel' && typeof this.options.onDerivedCancel === 'function') {
+                this.options.onDerivedCancel(name, item);
+            }
+            if (action === 'edit' && typeof this.options.onDerivedEdit === 'function') {
+                this.options.onDerivedEdit(name, item);
+            }
+        });
+    }
+
+    collectBatchDerivedItems() {
+        const container = document.getElementById(this.containerId);
+        if (!container) return [];
+        return Array.from(container.querySelectorAll('.roi-item[data-derived="1"]'))
+            .filter((item) => item.dataset.derivedStatus === 'need-update' || item.dataset.derivedStatus === 'manual')
+            .map((item) => ({
+                name: item.getAttribute('data-roi'),
+                status: item.dataset.derivedStatus
+            }));
+    }
+
+    openBatchUpdateModal() {
+        const items = this.collectBatchDerivedItems();
+        if (!items.length) {
+            if (typeof this.options.onBatchUpdateEmpty === 'function') this.options.onBatchUpdateEmpty();
+            return;
+        }
+        this.closeBatchUpdateModal();
+        const mask = document.createElement('div');
+        mask.className = 'roi-batch-update-mask';
+        mask.innerHTML = `
+            <div class="roi-batch-update-dialog" role="dialog" aria-label="批量更新衍生ROI">
+                <div class="roi-batch-update-header">
+                    <span>批量更新衍生ROI</span>
+                    <button type="button" data-role="close">×</button>
+                </div>
+                <div class="roi-batch-update-body">
+                    ${items.map((item) => `
+                        <label class="roi-batch-update-row">
+                            <input type="checkbox" value="${item.name}" checked>
+                            <span>${item.name}</span>
+                            <span>${this.derivedStatusLabel(item.status)}</span>
+                        </label>
+                    `).join('')}
+                </div>
+                <div class="roi-batch-update-footer">
+                    <button type="button" data-role="cancel">取消</button>
+                    <button type="button" class="primary" data-role="confirm">更新</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(mask);
+        this.batchUpdateModal = mask;
+        const close = () => this.closeBatchUpdateModal();
+        mask.querySelector('[data-role="close"]').addEventListener('click', close);
+        mask.querySelector('[data-role="cancel"]').addEventListener('click', close);
+        mask.querySelector('[data-role="confirm"]').addEventListener('click', () => {
+            const names = Array.from(mask.querySelectorAll('input[type="checkbox"]:checked')).map((input) => input.value);
+            this.closeBatchUpdateModal();
+            if (typeof this.options.onDerivedBatchUpdate === 'function') {
+                this.options.onDerivedBatchUpdate(names);
+            } else if (typeof this.options.onDerivedUpdate === 'function') {
+                names.forEach((name) => this.options.onDerivedUpdate(name));
+            }
+        });
+    }
+
+    closeBatchUpdateModal() {
+        if (this.batchUpdateModal) {
+            this.batchUpdateModal.remove();
+            this.batchUpdateModal = null;
+        }
+    }
+
     // 销毁组件
     destroy() {
+        this.hideDerivedMenu();
+        this.hideContextMenu();
+        this.closeBatchUpdateModal();
         // 如果正在移动模式，先退出
         if (this.isMoveMode) {
             const moveBtn = document.getElementById(`${this.options.prefix}roi-move-btn`);

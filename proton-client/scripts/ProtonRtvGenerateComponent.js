@@ -1,6 +1,7 @@
 /**
  * 质子-RTV 生成弹窗
- * 多选射束后生成 PTV 类型 ROI。无等中心的射束不可勾选。
+ * 多选射束后生成 PTV 类型衍生 ROI。射束有没有等中心都可以勾选。
+ * 默认勾选未生成、需要更新的射束；最新、手动覆盖默认不勾选。
  */
 class ProtonRtvGenerateComponent {
     constructor(options = {}) {
@@ -37,7 +38,7 @@ class ProtonRtvGenerateComponent {
                 position: absolute;
             }
             .prtv-dialog{
-                width: min(460px, calc(100vw - 48px));
+                width: min(500px, calc(100vw - 48px));
                 background: #1f1f1f;
                 border: 1px solid #3f3f3f;
                 border-radius: 6px;
@@ -103,17 +104,18 @@ class ProtonRtvGenerateComponent {
             }
             .prtv-row{
                 display: grid;
-                grid-template-columns: 28px 1fr 72px 84px;
+                grid-template-columns: 28px 1fr 72px 92px;
                 align-items: center;
                 min-height: 34px;
                 padding: 0 8px;
                 border-bottom: 1px solid #2e2e2e;
             }
             .prtv-row:last-child{ border-bottom: none; }
-            .prtv-row.is-disabled{ color: #777; }
             .prtv-row input{ accent-color: #249BD9; }
             .prtv-status{ font-size: 12px; color: #9a9a9a; text-align: right; }
-            .prtv-status.is-exist{ color: #e0c07a; }
+            .prtv-status.is-latest{ color: #8fbf8f; }
+            .prtv-status.is-need{ color: #e0c07a; }
+            .prtv-status.is-manual{ color: #d7a0a0; }
             .prtv-warn{
                 visibility: hidden;
                 margin-top: 10px;
@@ -183,37 +185,52 @@ class ProtonRtvGenerateComponent {
             id: String(beam.id ?? beam.name ?? index),
             name: beam.name || `Beam ${index + 1}`,
             iso: this.beamHasIso(beam) ? String(beam.iso || beam.isocenter).trim() : '',
-            existingRtv: beam.existingRtv || ''
+            rtvName: beam.rtvName || beam.existingRtv || '',
+            rtvStatus: beam.rtvStatus || ''
         }));
     }
 
-    eligibleBeams() {
-        return (this.beams || []).filter((beam) => beam.iso);
+    statusLabel(beam) {
+        if (!beam.rtvName) return '未生成';
+        if (beam.rtvStatus === 'need-update') return '需要更新';
+        if (beam.rtvStatus === 'manual') return '手动覆盖';
+        return '最新';
     }
 
-    allEligibleSelected() {
-        const eligible = this.eligibleBeams();
-        return eligible.length > 0 && eligible.every((beam) => this.selectedIds.has(beam.id));
+    statusClass(beam) {
+        if (beam.rtvStatus === 'need-update') return 'prtv-status is-need';
+        if (beam.rtvStatus === 'manual') return 'prtv-status is-manual';
+        if (beam.rtvName) return 'prtv-status is-latest';
+        return 'prtv-status';
     }
 
-    overwriteText(beams) {
-        const hit = beams.filter((beam) => this.selectedIds.has(beam.id) && beam.existingRtv);
+    defaultSelected(beam) {
+        return !beam.rtvName || beam.rtvStatus === 'need-update';
+    }
+
+    allBeamsSelected() {
+        const beams = this.beams || [];
+        return beams.length > 0 && beams.every((beam) => this.selectedIds.has(beam.id));
+    }
+
+    updateText(beams) {
+        const hit = beams.filter((beam) => this.selectedIds.has(beam.id) && beam.rtvName);
         if (!hit.length) return '';
+        const parts = hit.map((beam) => `${beam.name}（${this.statusLabel(beam)}）`);
         if (hit.length === 1) {
-            return `${hit[0].name} 已有 ${hit[0].existingRtv}。生成后会覆盖上一次的轮廓。`;
+            return `${parts[0]} 生成后会按当前靶区更新 ${hit[0].rtvName} 的轮廓。`;
         }
-        const names = hit.map((beam) => beam.name);
         if (hit.length <= 3) {
-            return `${names.join('、')} 已有 RTV。生成后会覆盖这些射束上一次的轮廓。`;
+            return `${parts.join('、')} 生成后会按当前靶区更新这些 RTV 的轮廓。`;
         }
-        return `${names.slice(0, 3).join('、')} 等 ${hit.length} 条射束已有 RTV。生成后会覆盖这些射束上一次的轮廓。`;
+        return `${parts.slice(0, 3).join('、')} 等 ${hit.length} 条射束生成后会按当前靶区更新这些 RTV 的轮廓。`;
     }
 
     show() {
         if (this.modalEl) return;
         const beams = this.normalizeBeams();
         this.beams = beams;
-        this.selectedIds = new Set(beams.filter((beam) => beam.iso).map((beam) => beam.id));
+        this.selectedIds = new Set(beams.filter((beam) => this.defaultSelected(beam)).map((beam) => beam.id));
 
         this.modalEl = document.createElement('div');
         this.modalEl.className = 'prtv-mask';
@@ -238,7 +255,7 @@ class ProtonRtvGenerateComponent {
                     </div>
                     <div class="prtv-list" data-role="list"></div>
                     <div class="prtv-warn" data-role="warn"></div>
-                    <div class="prtv-hint">生成结果为 PTV 类型 ROI，名称与射束对应。</div>
+                    <div class="prtv-hint">生成结果为 PTV 类型衍生 ROI，名称与射束对应。默认勾选未生成和需要更新的射束。</div>
                 </div>
                 <div class="prtv-footer">
                     <button type="button" class="prtv-btn" data-role="cancel">取消</button>
@@ -255,13 +272,12 @@ class ProtonRtvGenerateComponent {
         const list = this.modalEl?.querySelector('[data-role="list"]');
         if (!list) return;
         list.innerHTML = this.beams.map((beam) => {
-            const disabled = !beam.iso;
             const checked = this.selectedIds.has(beam.id);
-            const status = disabled ? '无等中心' : (beam.existingRtv ? `已有 ${beam.existingRtv}` : '未生成');
-            const statusClass = beam.existingRtv ? 'prtv-status is-exist' : 'prtv-status';
+            const status = this.statusLabel(beam);
+            const statusClass = this.statusClass(beam);
             return `
-                <label class="prtv-row${disabled ? ' is-disabled' : ''}">
-                    <input type="checkbox" data-beam-id="${beam.id}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
+                <label class="prtv-row">
+                    <input type="checkbox" data-beam-id="${beam.id}" ${checked ? 'checked' : ''}>
                     <span>${this.escape(beam.name)}</span>
                     <span>${this.escape(beam.iso || '—')}</span>
                     <span class="${statusClass}">${this.escape(status)}</span>
@@ -275,14 +291,14 @@ class ProtonRtvGenerateComponent {
         const warn = this.modalEl?.querySelector('[data-role="warn"]');
         const confirmBtn = this.modalEl?.querySelector('[data-role="confirm"]');
         const selectAllBtn = this.modalEl?.querySelector('[data-role="select-all"]');
-        const text = this.overwriteText(this.beams);
+        const text = this.updateText(this.beams);
         if (warn) {
             warn.textContent = text;
             warn.classList.toggle('show', Boolean(text));
         }
         if (confirmBtn) confirmBtn.disabled = this.selectedIds.size === 0;
         if (selectAllBtn) {
-            selectAllBtn.textContent = this.allEligibleSelected() ? '取消全选' : '全选';
+            selectAllBtn.textContent = this.allBeamsSelected() ? '取消全选' : '全选';
         }
     }
 
@@ -292,10 +308,10 @@ class ProtonRtvGenerateComponent {
         root.querySelector('[data-role="close"]')?.addEventListener('click', () => this.cancel());
         root.querySelector('[data-role="cancel"]')?.addEventListener('click', () => this.cancel());
         root.querySelector('[data-role="select-all"]')?.addEventListener('click', () => {
-            if (this.allEligibleSelected()) {
-                this.eligibleBeams().forEach((beam) => this.selectedIds.delete(beam.id));
+            if (this.allBeamsSelected()) {
+                (this.beams || []).forEach((beam) => this.selectedIds.delete(beam.id));
             } else {
-                this.eligibleBeams().forEach((beam) => this.selectedIds.add(beam.id));
+                (this.beams || []).forEach((beam) => this.selectedIds.add(beam.id));
             }
             this.renderList();
         });

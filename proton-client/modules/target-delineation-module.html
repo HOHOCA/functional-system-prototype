@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>靶区勾画 - MOZI Proton</title>
-    <link rel="stylesheet" href="../../shared/styles/styles.css?v=ui24">
+    <link rel="stylesheet" href="../../shared/styles/styles.css?v=ui26">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     
     <style>
@@ -476,7 +476,8 @@
     <script src="../../shared/scripts/CurrentPatient.js?v=2"></script>
     <script src="../../shared/scripts/components/PatientOverviewComponent.js?v=6"></script>
     <script src="../../shared/scripts/components/SequenceTreeComponent.js?v=ui2"></script>
-    <script src="../../shared/scripts/components/ROIComponent.js?v=ui23"></script>
+    <script src="../../shared/scripts/components/ROIComponent.js?v=ui26"></script>
+    <script src="../scripts/ProtonRtvStore.js?v=ui5"></script>
     <script src="../../shared/scripts/components/POIComponent.js?v=ui22"></script>
     <script src="../../shared/scripts/components/RegistrationComponent.js?v=ui2"></script>
     <script src="../../shared/scripts/components/CrossSectionView2DComponent.js?v=ui7"></script>
@@ -500,7 +501,41 @@
         let threeDShapeModal = null;
         let doseComponent = null;
         let patientOverviewComponent = null;
+        let selectedRoiName = '';
         const defaultPatient = window.CurrentPatient.get();
+
+        function syncStoredRtvs() {
+            if (window.ProtonRtvStore && roiComponent) {
+                ProtonRtvStore.applyToRoi(roiComponent);
+            }
+        }
+
+        function updateStoredRtv(roiName) {
+            if (!window.ProtonRtvStore) return;
+            const record = ProtonRtvStore.getRtv(roiName);
+            if (!record || !record.derived) return;
+            ProtonRtvStore.upsertGenerated({
+                name: record.name,
+                beamId: record.beamId,
+                beamName: record.beamName,
+                sourceRoi: record.sourceRoi,
+                beamIso: record.beamIso,
+                scale: (Number(record.scale) || 1) + 0.06
+            });
+            syncStoredRtvs();
+        }
+
+        function handleContourTool(toolId) {
+            if (toolId !== 'brush' && toolId !== 'pen') return;
+            if (!selectedRoiName || !window.ProtonRtvStore) return;
+            const record = ProtonRtvStore.getRtv(selectedRoiName);
+            if (record && record.derived) {
+                ProtonRtvStore.markManual(selectedRoiName);
+            } else {
+                ProtonRtvStore.markNeedUpdateBySource(selectedRoiName);
+            }
+            syncStoredRtvs();
+        }
 
         // 左侧栏页签切换逻辑
         document.addEventListener('DOMContentLoaded', function() {
@@ -645,6 +680,7 @@
                     // accountId: 'user123', // 账号ID（可选，用于跟随账号存储）
                     onToolClick: (toolId) => {
                         if (toolId === 'three-d-shape') openThreeDShapeModal();
+                        handleContourTool(toolId);
                     }
                 });
             }
@@ -654,9 +690,20 @@
                 roiComponent = new ROIComponent('roiContainer', {
                     prefix: 'target-delineation-',
                     onROISelect: (roiName) => {
+                        selectedRoiName = roiName;
                         console.log('选中ROI:', roiName);
+                    },
+                    onDerivedUpdate: (roiName) => updateStoredRtv(roiName),
+                    onDerivedBatchUpdate: (names) => (names || []).forEach((name) => updateStoredRtv(name)),
+                    onDerivedCancel: (roiName) => {
+                        if (window.ProtonRtvStore) ProtonRtvStore.cancelDerived(roiName);
+                        if (roiComponent) roiComponent.clearDerivedState(roiName);
                     }
                 });
+                syncStoredRtvs();
+                if (window.ProtonRtvStore) {
+                    ProtonRtvStore.subscribe(() => syncStoredRtvs());
+                }
             }
 
             // 初始化POI组件

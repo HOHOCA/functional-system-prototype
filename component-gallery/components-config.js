@@ -373,7 +373,7 @@ const COMPONENTS_CONFIG = {
             id: 'proton-rtv-generate',
             name: 'ProtonRtvGenerate',
             displayName: '质子-RTV生成',
-            description: '计划设计：多选射束生成 PTV 类型 RTV，支持全选和取消全选；已有 RTV 时提示覆盖',
+            description: '计划设计：多选射束生成 PTV 类型衍生 RTV。有没有等中心都可以勾选。默认勾选未生成和需要更新的射束；最新、手动覆盖默认不勾选',
             className: 'ProtonRtvGenerateComponent',
             filePath: '../proton-client/scripts/ProtonRtvGenerateComponent.js'
         },

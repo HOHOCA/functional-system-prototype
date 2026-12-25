@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>计划设计 - MOZI Proton</title>
-        <link rel="stylesheet" href="../../shared/styles/styles.css?v=ui25">
+        <link rel="stylesheet" href="../../shared/styles/styles.css?v=ui26">
         <link rel="stylesheet" href="../../shared/styles/styles_view_3d.css">
         <link rel="stylesheet" href="../../shared/styles/styles_dvh.css">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
@@ -879,7 +879,7 @@
     <script src="../../shared/scripts/CurrentPatient.js?v=2"></script>
     <script src="../../shared/scripts/components/PlanDesignPatientOverviewComponent.js?v=ui2"></script>
     <script src="../../shared/scripts/components/SequenceTreeComponent.js?v=ui2"></script>
-    <script src="../../shared/scripts/components/ROIComponent.js?v=ui24"></script>
+    <script src="../../shared/scripts/components/ROIComponent.js?v=ui26"></script>
     <script src="../../shared/scripts/components/POIComponent.js?v=ui22"></script>
     <script src="../../shared/scripts/components/RegistrationComponent.js?v=ui2"></script>
     <script src="../../shared/scripts/components/CrossSectionView2DComponent.js?v=ui7"></script>
@@ -888,11 +888,12 @@
     <script src="../scripts/ProtonView3DComponent.js?v=ui2"></script>
     <script src="../scripts/ProtonBeamEyeViewComponent.js?v=ui2"></script>
     <script src="../scripts/ProtonCreatePlanComponent.js"></script>
-    <script src="../scripts/ProtonRtvGenerateComponent.js?v=ui3"></script>
+    <script src="../scripts/ProtonRtvStore.js?v=ui5"></script>
+    <script src="../scripts/ProtonRtvGenerateComponent.js?v=ui6"></script>
     <script src="../scripts/ProtonBeamOptimizationSettingsComponent.js?v=ui1"></script>
     <script src="../../shared/scripts/components/PromptSimpleConfirmModalComponent.js"></script>
-    <script src="../scripts/ProtonBeamListComponentPBS.js"></script>
-    <script src="../scripts/ProtonBeamListComponentPBSArc.js"></script>
+    <script src="../scripts/ProtonBeamListComponentPBS.js?v=ui2"></script>
+    <script src="../scripts/ProtonBeamListComponentPBSArc.js?v=ui2"></script>
     <script src="../scripts/ProtonArcSettingsComponent.js"></script>
     <script src="../scripts/ProtonEnergyLayerListComponentPBS.js"></script>
     <script src="../../shared/scripts/components/DVHComponent.js"></script>
@@ -916,7 +917,6 @@
         let axialViewComponent = null;
         let sagittalViewComponent = null;
         let coronalViewComponent = null;
-        const generatedRtvNames = new Set();
         let beamListComponentPBS = null;
         let beamListComponentPBSArc = null;
         let beamOptimizationSettingsComponent = null;
@@ -988,19 +988,103 @@
             }
         }
 
-        function applyGeneratedRtv(beam, index) {
-            const name = rtvNameForBeam(beam, index);
-            const overwrite = generatedRtvNames.has(name);
-            generatedRtvNames.add(name);
-            if (roiComponent && typeof roiComponent.upsertTargetRoi === 'function') {
-                roiComponent.upsertTargetRoi(name, { type: 'PTV', color: '#ff4d4f' });
+        const RTV_GEOMETRY_FIELDS = new Set([
+            'target', 'iso', 'gantry', 'couch', 'gantryStart', 'gantryEnd',
+            'x', 'y', 'z', 'seatRotation', 'pitch', 'roll'
+        ]);
+
+        function rtvRecordForBeam(beam) {
+            if (!window.ProtonRtvStore) return null;
+            return ProtonRtvStore.activeForBeam(beam.id || beam.name);
+        }
+
+        function applyStoredRtvsToRoi() {
+            if (window.ProtonRtvStore && roiComponent) {
+                ProtonRtvStore.applyToRoi(roiComponent);
             }
-            const scale = overwrite ? 1.08 : 1;
+        }
+
+        function applyGeneratedRtv(beam, index) {
+            const preferred = rtvNameForBeam(beam, index);
+            const beamId = beam.id || beam.name;
+            const name = window.ProtonRtvStore
+                ? ProtonRtvStore.allocateName(preferred, listRoiNames(), beamId)
+                : preferred;
+            const prev = window.ProtonRtvStore ? ProtonRtvStore.getRtv(name) : null;
+            const scale = prev && prev.derived ? (Number(prev.scale) || 1) + 0.06 : 1;
+            const sourceRoi = String(beam?.target || prev?.sourceRoi || 'CTV1');
+            const beamIso = beamHasIso(beam) ? String(beam.iso || beam.isocenter).trim() : '';
+            if (window.ProtonRtvStore) {
+                ProtonRtvStore.upsertGenerated({
+                    name: name,
+                    beamId: beam.id || beam.name,
+                    beamName: beam.name,
+                    sourceRoi: sourceRoi,
+                    beamIso: beamIso,
+                    scale: scale
+                });
+            }
+            if (roiComponent && typeof roiComponent.upsertTargetRoi === 'function') {
+                roiComponent.upsertTargetRoi(name, {
+                    type: 'PTV',
+                    color: '#ff4d4f',
+                    derived: {
+                        status: 'latest',
+                        sourceRoi: sourceRoi,
+                        beamName: beam.name,
+                        kind: 'rtv'
+                    }
+                });
+            }
             drawRtvContour(axialViewComponent, name, scale);
             drawRtvContour(sagittalViewComponent, name, scale);
             drawRtvContour(coronalViewComponent, name, scale);
             syncGeneratedRtvToOptimization(beam, name);
             return name;
+        }
+
+        function updateRtvByName(rtvName) {
+            const record = window.ProtonRtvStore ? ProtonRtvStore.getRtv(rtvName) : null;
+            if (!record || !record.derived) return;
+            const beams = currentBeamList();
+            const index = beams.findIndex((beam) => String(beam.id || beam.name) === String(record.beamId));
+            const beam = index >= 0 ? beams[index] : {
+                id: record.beamId,
+                name: record.beamName,
+                target: record.sourceRoi,
+                iso: record.beamIso
+            };
+            applyGeneratedRtv(beam, index < 0 ? 0 : index);
+        }
+
+        function handleBeamGeometryChange(payload) {
+            if (!payload || !window.ProtonRtvStore) return;
+            const field = String(payload.field || '');
+            if (!RTV_GEOMETRY_FIELDS.has(field)) return;
+            const beamId = payload.beamId;
+            if (!beamId) return;
+            if (field === 'iso') {
+                ProtonRtvStore.setBeamIso(beamId, payload.value);
+            }
+            ProtonRtvStore.markNeedUpdateByBeam(beamId);
+            applyStoredRtvsToRoi();
+        }
+
+        function bindPoiCoordNeedUpdate() {
+            const host = document.getElementById('poiContainer');
+            if (!host || host.dataset.rtvIsoBound === '1') return;
+            host.dataset.rtvIsoBound = '1';
+            const onCoordEdit = (event) => {
+                const input = event.target;
+                if (!(input instanceof HTMLInputElement) || !input.classList.contains('poi-coord-input')) return;
+                const item = host.querySelector('.poi-item.active') || host.querySelector('.poi-item');
+                const isoName = item ? item.getAttribute('data-poi') : '';
+                if (!isoName || !window.ProtonRtvStore) return;
+                ProtonRtvStore.markNeedUpdateByIso(isoName);
+                applyStoredRtvsToRoi();
+            };
+            host.addEventListener('change', onCoordEdit);
+            host.addEventListener('focusout', onCoordEdit);
         }
 
         function listRoiNames() {
@@ -1049,12 +1133,13 @@
         }
 
         function syncAllGeneratedRtvToOptimization() {
-            if (!beamOptimizationSettingsComponent) return;
-            currentBeamList().forEach((beam, index) => {
-                const rtvName = rtvNameForBeam(beam, index);
-                if (generatedRtvNames.has(rtvName)) {
-                    syncGeneratedRtvToOptimization(beam, rtvName);
-                }
+            if (!beamOptimizationSettingsComponent || !window.ProtonRtvStore) return;
+            const assigned = ProtonRtvStore.get().beamRtv || {};
+            currentBeamList().forEach((beam) => {
+                const beamId = String(beam.id || beam.name);
+                const record = rtvRecordForBeam(beam);
+                const selected = record ? record.name : (assigned[beamId] || '');
+                if (selected) syncGeneratedRtvToOptimization(beam, selected);
             });
         }
 
@@ -1066,7 +1151,14 @@
             beamListComponentPBS = new ProtonBeamListComponentPBS('beamListContainer', {
                 prefix: 'plan-design-',
                 defaultMachine: 'ProBeam',
-                defaultGroupName: 'Group 1'
+                defaultGroupName: 'Group 1',
+                onChange: handleBeamGeometryChange,
+                onEdit: (beam) => handleBeamGeometryChange({
+                    beamId: beam.id,
+                    field: 'gantry',
+                    value: beam.gantry,
+                    beam: beam
+                })
             });
         }
 
@@ -1077,21 +1169,18 @@
                 showRtvTip('请先在射束列表添加射束。');
                 return;
             }
-            if (!beams.some(beamHasIso)) {
-                showRtvTip('请先为射束设置等中心。');
-                return;
-            }
             if (typeof ProtonRtvGenerateComponent === 'undefined') {
                 console.error('ProtonRtvGenerateComponent 未加载，无法打开“RTV 生成”弹窗');
                 return;
             }
-            const dialogBeams = beams.map((beam, index) => {
-                const rtvName = rtvNameForBeam(beam, index);
+            const dialogBeams = beams.map((beam) => {
+                const record = rtvRecordForBeam(beam);
                 return {
                     id: beam.id || beam.name,
                     name: beam.name,
                     iso: beamHasIso(beam) ? (beam.iso || beam.isocenter) : '',
-                    existingRtv: generatedRtvNames.has(rtvName) ? rtvName : ''
+                    rtvName: record ? record.name : '',
+                    rtvStatus: record ? record.status : ''
                 };
             });
             if (rtvGenerateModal) rtvGenerateModal.hide();
@@ -1333,7 +1422,16 @@
                                                 defaultMachine,
                                                 defaultGroupName,
                                                 onSelect: onSelectBeam,
-                                                onChange: refreshArcSettings,
+                                                onChange: (payload) => {
+                                                    refreshArcSettings();
+                                                    handleBeamGeometryChange(payload);
+                                                },
+                                                onEdit: (beam) => handleBeamGeometryChange({
+                                                    beamId: beam.id,
+                                                    field: 'gantry',
+                                                    value: beam.gantry,
+                                                    beam: beam
+                                                }),
                                                 onAdd: refreshArcSettings,
                                                 onDelete: refreshArcSettings,
                                                 onCopy: refreshArcSettings,
@@ -1351,7 +1449,14 @@
                                                 prefix,
                                                 defaultMachine,
                                                 defaultGroupName,
-                                                onSelect: onSelectBeam
+                                                onSelect: onSelectBeam,
+                                                onChange: handleBeamGeometryChange,
+                                                onEdit: (beam) => handleBeamGeometryChange({
+                                                    beamId: beam.id,
+                                                    field: 'gantry',
+                                                    value: beam.gantry,
+                                                    beam: beam
+                                                })
                                             });
                                         }
 
@@ -1389,12 +1494,30 @@
                     prefix: 'plan-design-',
                     onROISelect: (roiName) => {
                         console.log('选中ROI:', roiName);
+                    },
+                    onDerivedUpdate: (roiName) => updateRtvByName(roiName),
+                    onDerivedBatchUpdate: (names) => (names || []).forEach((name) => updateRtvByName(name)),
+                    onDerivedCancel: (roiName) => {
+                        if (window.ProtonRtvStore) ProtonRtvStore.cancelDerived(roiName);
+                        if (roiComponent) roiComponent.clearDerivedState(roiName);
                     }
                 });
             }
 
             ensureDefaultBeamList();
             ensureBeamOptimizationSettings();
+            applyStoredRtvsToRoi();
+            if (window.ProtonRtvStore) {
+                ProtonRtvStore.listRtvs().forEach((rtv) => {
+                    drawRtvContour(axialViewComponent, rtv.name, rtv.scale || 1);
+                    drawRtvContour(sagittalViewComponent, rtv.name, rtv.scale || 1);
+                    drawRtvContour(coronalViewComponent, rtv.name, rtv.scale || 1);
+                });
+                ProtonRtvStore.subscribe(() => {
+                    applyStoredRtvsToRoi();
+                    syncAllGeneratedRtvToOptimization();
+                });
+            }
 
             // 初始化POI组件
             if (typeof POIComponent !== 'undefined') {
@@ -1407,6 +1530,7 @@
                         console.log('POI工具点击:', buttonId);
                     }
                 });
+                bindPoiCoordNeedUpdate();
             }
 
             // 初始化配准组件

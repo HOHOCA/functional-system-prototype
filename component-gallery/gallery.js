@@ -1008,9 +1008,11 @@ class ComponentGallery {
                         instance = new ProtonRtvGenerateComponent({
                             mountContainer: componentContainer,
                             beams: [
-                                { id: 'beam-1', name: 'Beam 1', iso: 'ISO1', existingRtv: 'RTV1' },
-                                { id: 'beam-2', name: 'Beam 2', iso: 'ISO1', existingRtv: '' },
-                                { id: 'beam-3', name: 'Beam 3', iso: '', existingRtv: '' }
+                                { id: 'beam-1', name: 'Beam 1', iso: 'ISO1', rtvName: 'RTV1', rtvStatus: 'latest' },
+                                { id: 'beam-2', name: 'Beam 2', iso: 'ISO1', rtvName: 'RTV2', rtvStatus: 'need-update' },
+                                { id: 'beam-3', name: 'Beam 3', iso: 'ISO1', rtvName: 'RTV3', rtvStatus: 'manual' },
+                                { id: 'beam-4', name: 'Beam 4', iso: 'ISO1' },
+                                { id: 'beam-5', name: 'Beam 5', iso: '' }
                             ],
                             onConfirm: (beams) => console.log('RTV generate:', beams),
                             onCancel: () => console.log('Cancel RTV generate')
