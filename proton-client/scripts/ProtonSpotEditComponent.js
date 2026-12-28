@@ -165,19 +165,6 @@ class ProtonSpotEditComponent {
         });
     }
 
-    removeZeroMuLayers() {
-        this.state.beams.forEach((beam) => {
-            const layers = this.state.layersByBeam[beam.id] || [];
-            const spotsByLayer = this.state.spotsByBeam[beam.id] || {};
-            this.state.layersByBeam[beam.id] = layers.filter((layer) => {
-                const spots = spotsByLayer[layer.index] || [];
-                const keep = spots.some((spot) => spot.mu > 0);
-                if (!keep) delete spotsByLayer[layer.index];
-                return keep;
-            });
-        });
-    }
-
     syncBevEnergyLayers() {
         if (!this.bevComponent) return;
         const layers = this.currentLayers();
@@ -835,7 +822,6 @@ class ProtonSpotEditComponent {
         const currentLayerIndex = this.currentLayer() ? this.currentLayer().index : null;
         const previousIndex = this.selectedLayerIndex;
         this.syncDisplayedLayerParams();
-        this.removeZeroMuLayers();
         const layers = this.currentLayers();
         if (!layers.length) {
             this.selectedLayerIndex = 0;
