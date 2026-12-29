@@ -168,9 +168,9 @@ class ProtonSpotEditComponent {
             const spotsByLayer = this.state.spotsByBeam[beam.id] || {};
             layers.forEach((layer) => {
                 const spots = spotsByLayer[layer.index] || [];
-                if (spots.some(s => s.mu > 0)) this.syncLayerFromSpots(layer, spots);
+                this.syncLayerFromSpots(layer, spots);
             });
-            this.syncLayerWeights(layers.filter(l => spotsByLayer[l.index]?.some(s => s.mu > 0)));
+            this.syncLayerWeights(layers);
         });
     }
 
@@ -664,7 +664,7 @@ class ProtonSpotEditComponent {
                 columns: ['index', 'energy', 'mu', 'weight', 'spotCount', 'minSpot', 'maxSpot'],
                 layers,
                 summary,
-                toolbarActionsHtml: '<button type="button" class="pel-toolbar-action" data-role="delete-layer">删除能量层</button>',
+                toolbarActionsHtml: '<button type="button" class="pel-toolbar-action" data-role="zero-layer">清零当前能量层</button>',
                 onLayerSelect: (index) => {
                     this.selectedLayerIndex = index;
                     this.selectedSpotIds = [];
@@ -673,7 +673,7 @@ class ProtonSpotEditComponent {
                     this.refreshSelectionUi();
                 }
             });
-            this.modalEl.querySelector('[data-role="delete-layer"]').addEventListener('click', () => this.deleteCurrentLayer());
+            this.modalEl.querySelector('[data-role="zero-layer"]').addEventListener('click', () => this.zeroCurrentLayer());
             return;
         }
         this.energyLayerComponent.setBeam({
@@ -931,10 +931,9 @@ class ProtonSpotEditComponent {
         if (wrap) wrap.remove();
     }
 
-    deleteCurrentLayer() {
-        const layers = this.currentLayers();
-        if (layers.length <= 1) return;
+    zeroCurrentLayer() {
         const layer = this.currentLayer();
+        if (!layer) return;
         const run = () => {
             this.currentSpots().forEach((spot) => {
                 spot.mu = 0;
@@ -944,17 +943,18 @@ class ProtonSpotEditComponent {
             this.refreshSelectionUi();
             this.syncRefreshDoseButton();
         };
+        const message = `确定将第 ${layer.index} 能量层（${layer.energyMeV.toFixed(2)} MeV）的所有束斑 MU 置为 0 吗？`;
         if (typeof PromptSimpleConfirmCancelModalComponent !== 'undefined') {
             const modal = new PromptSimpleConfirmCancelModalComponent({
                 mountContainer: this.modalEl,
-                title: '删除能量层',
-                message: `确定删除当前能量层 ${layer.index}（${layer.energyMeV.toFixed(2)} MeV）？`,
+                title: '清零当前能量层',
+                message,
                 onConfirm: run
             });
             modal.show();
             return;
         }
-        run();
+        if (window.confirm(message)) run();
     }
 
     snapshotDose() {
