@@ -15,14 +15,15 @@ class ProtonSpotEditComponent {
         };
         this.modalEl = null;
         this.state = this.cloneState(this.options.initialState || this.createDemoState());
-        this.baselineMuTotal = this.totalMu(this.state);
+        this.indexSpots();
+        this.snapshotDose();
         this.selectedBeamId = this.state.beams[0].id;
         this.selectedLayerIndex = 6;
         this.sidebarTab = 'beam';
-        this.editTool = 'brush';
+        this.editTool = 'point';
         this.brushCm = 1.8;
         this.selectedSpotIds = [];
-        this.doseScale = 1;
+
         this.doseBaselineKey = '';
         this.doseRefreshing = false;
         this.minMu = Number(this.options.minMu);
@@ -84,7 +85,7 @@ class ProtonSpotEditComponent {
                 scanCount: 1
             });
         }
-        return layers;
+        return layers.map((layer,i) => ({...layer,index:i+1}));
     }
 
     buildGridSpots(layerIndex, beamIndex) {
@@ -102,7 +103,14 @@ class ProtonSpotEditComponent {
                 const mu = edge && ((n + beamIndex) % 3 === 0)
                     ? 0
                     : Number((6.5 + ((n + layerIndex) % 8) * 1.35).toFixed(2));
-                spots.push({ id: `${beamIndex}-${layerIndex}-${n}`, x, y, mu });
+                // 相向射束的演示坐标。部分点在同一切面重叠。
+                const side = beamIndex ? -1 : 1;
+                const patient = {
+                    x: side * (layerIndex - 18) * 6,
+                    y: side * x + (beamIndex ? 4 : 0),
+                    z: (y + 2) * 0.75 + ((layerIndex + n) % 3 - 1) * 3 + side * 0.6
+                };
+                spots.push({ id: `${beamIndex}-${layerIndex}-${n}`, x, y, mu, patient, initialMu: mu });
                 n += 1;
             }
         }
@@ -159,9 +167,10 @@ class ProtonSpotEditComponent {
             const layers = this.state.layersByBeam[beam.id] || [];
             const spotsByLayer = this.state.spotsByBeam[beam.id] || {};
             layers.forEach((layer) => {
-                this.syncLayerFromSpots(layer, spotsByLayer[layer.index] || []);
+                const spots = spotsByLayer[layer.index] || [];
+                if (spots.some(s => s.mu > 0)) this.syncLayerFromSpots(layer, spots);
             });
-            this.syncLayerWeights(layers);
+            this.syncLayerWeights(layers.filter(l => spotsByLayer[l.index]?.some(s => s.mu > 0)));
         });
     }
 
@@ -175,11 +184,159 @@ class ProtonSpotEditComponent {
         if (layers.length) this.bevComponent.setEnergyLayer(this.selectedLayerIndex);
     }
 
-    totalMu(state) {
-        return state.beams.reduce((sum, beam) => {
-            const layers = state.layersByBeam[beam.id] || [];
-            return sum + layers.reduce((layerSum, layer) => layerSum + (Number(layer.mu) || 0), 0);
-        }, 0);
+    // 原型以等中心为原点，横断面每像素 1 mm，层距 3 mm。
+    indexSpots() {
+        this.points = [];
+        this.state.beams.forEach((beam, b) => {
+            this.state.layersByBeam[beam.id].forEach((layer, i) => {
+                for (const spot of this.state.spotsByBeam[beam.id][layer.index]) {
+                    const { x, y, z } = spot.patient;
+                    this.points.push({ beam, layer, i, b, spot, x, y, z, slice: 69 + Math.round(z / 3) });
+                }
+            });
+        });
+    }
+
+    drawPatientSpots(ctx) {
+        const view = this.axialComponent;
+        if (!view) return;
+        const matrix = ctx.getTransform();
+        this.visiblePoints = this.points.filter(p => p.beam.visible && p.slice === view.currentSlice);
+        const active = p => p.beam.id === this.selectedBeamId && p.i === this.selectedLayerIndex;
+        const selected = p => this.selectedSpotIds.includes(p.spot.id);
+        const rank = p => selected(p) ? 2 : Number(active(p));
+        ctx.save();
+        ctx.resetTransform();
+        ctx.shadowColor = "#101820";
+        ctx.shadowBlur = 2;
+        for (const p of this.visiblePoints.sort((a,b) => rank(a) - rank(b))) {
+            const {x,y} = matrix.transformPoint(p);
+            p.screen = {x,y};
+            ctx.fillStyle = ctx.strokeStyle = active(p) ? '#ffdb58' : '#e1e8ed';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            if (p.spot.mu) {
+                ctx.arc(x,y,3.2,0,Math.PI*2);
+                ctx.fill();
+            } else {
+                ctx.moveTo(x-3,y-3); ctx.lineTo(x+3,y+3);
+                ctx.moveTo(x+3,y-3); ctx.lineTo(x-3,y+3);
+                ctx.stroke();
+            }
+            if (selected(p)) {
+                ctx.strokeStyle = '#39caff';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(x-6,y-6,12,12);
+            }
+        }
+        ctx.restore();
+    }
+
+    selectPatientSpot(p) {
+        this.selectedBeamId = p.beam.id;
+        this.selectedLayerIndex = p.i;
+        this.renderBeamList();
+        this.refreshEnergyLayers();
+        this.syncBevEnergyLayers();
+        this.modalEl.querySelector('.pse-beam-item.active')?.scrollIntoView({block:'nearest'});
+        this.selectedSpotIds = [p.spot.id];
+        this.pushSpotsToBev();
+        this.refreshSelectionUi();
+    }
+
+    showSlice(slice) {
+        const view = this.axialComponent;
+        view.setSliceInfo(Math.max(1,Math.min(view.totalSlices,slice)),view.totalSlices);
+        view.loadDoseData(this.buildDoseImage());
+    }
+
+    bindPatientView() {
+        const view = this.axialComponent;
+        const canvas = view.canvas;
+        const popup = document.createElement('div');
+        popup.className = 'pse-spots-popup';
+        popup.hidden = true;
+        this.modalEl.append(popup);
+        this.warning = document.createElement('div');
+        this.warning.className = 'pse-dose-warning';
+        this.warning.textContent = '束斑已修改，当前剂量尚未更新';
+        view.container.append(this.warning);
+        const hover = document.createElement('div');
+        hover.style.cssText = 'position:absolute;border:1px solid white;border-radius:50%;width:12px;height:12px;transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 0 3px #000';
+        hover.hidden = true;
+        this.modalEl.append(hover);
+        let choosing = false;
+        const close = () => { choosing = false; popup.hidden = true; hover.hidden = true; };
+        const hits = e => {
+            if (!view.layerVisibility.beamSpots || view.currentTool) return [];
+            const rect = canvas.getBoundingClientRect();
+            const x = (e.clientX-rect.left)*canvas.width/rect.width;
+            const y = (e.clientY-rect.top)*canvas.height/rect.height;
+            return (this.visiblePoints || []).filter(p => Math.hypot(x-p.screen.x,y-p.screen.y)<=4.5);
+        };
+        const show = e => {
+            popup.hidden = false;
+            popup.scrollTop = 0;
+            popup.style.pointerEvents = choosing ? 'auto' : 'none';
+            const rect = this.modalEl.getBoundingClientRect();
+            popup.style.left = Math.max(4,Math.min(e.clientX-rect.left+12,rect.width-popup.offsetWidth-6))+'px';
+            popup.style.top = Math.max(4,Math.min(e.clientY-rect.top+12,rect.height-popup.offsetHeight-6))+'px';
+        };
+        const headers = ['射束','能量层','能量 (MeV)','MU','X (cm)','Y (cm)','Z (cm)'];
+        const values = p => [p.beam.name,p.layer.index,p.layer.energyMeV.toFixed(2),p.spot.mu.toFixed(2),
+            ...[p.x,p.y,p.z].map(v => (v/10).toFixed(2))];
+        canvas.addEventListener('mousemove', e => {
+            if (choosing) return;
+            const list = hits(e);
+            if (!list.length || e.buttons) return close();
+            hover.hidden = list.length !== 1;
+            if (!hover.hidden) {
+                const rect = this.modalEl.getBoundingClientRect();
+                const image = canvas.getBoundingClientRect();
+                hover.style.left = (image.left-rect.left+list[0].screen.x)+'px';
+                hover.style.top = (image.top-rect.top+list[0].screen.y)+'px';
+            }
+            popup.textContent = list.length > 1 ? list.length+' 个束斑重叠，点击选择' :
+                values(list[0]).map((v,i) => headers[i]+'   '+v).join('\n');
+            show(e);
+        });
+        canvas.addEventListener('mouseleave', () => { if (!choosing) close(); });
+        canvas.addEventListener('wheel', e => {
+            e.preventDefault();
+            close();
+            this.showSlice(view.currentSlice + Math.sign(e.deltaY));
+        }, {passive:false});
+        canvas.addEventListener('click', e => {
+            const list = hits(e);
+            close();
+            if (!list.length) return;
+            if (list.length === 1) return this.selectPatientSpot(list[0]);
+            choosing = true;
+            const priority = p => Number(p.beam.id !== this.selectedBeamId || p.i !== this.selectedLayerIndex);
+            list.sort((a,b) => priority(a)-priority(b) || a.b-b.b || a.i-b.i);
+            popup.textContent = '选择束斑（'+list.length+'）';
+            const table = document.createElement('table');
+            const row = cells => {
+                const tr = table.insertRow();
+                cells.forEach(v => tr.insertCell().textContent = v);
+                return tr;
+            };
+            row(headers);
+            list.forEach(p => row(values(p)).onclick = () => { close(); this.selectPatientSpot(p); });
+            popup.append(table);
+            show(e);
+        });
+        this.modalEl.addEventListener('pointerdown', e => {
+            if (!popup.contains(e.target)) close();
+        },true);
+        this.popupKey = e => { if (e.key === 'Escape') close(); };
+        document.addEventListener('keydown', this.popupKey);
+        const source = this.options.sourceView;
+        if (source) {
+            for (const key of ['zoom','panX','panY','rotationAngle']) view[key] = source[key];
+            view.setSliceInfo(source.currentSlice,source.totalSlices);
+        }
+        this.showSlice(view.currentSlice);
     }
 
     ensureStyles() {
@@ -187,6 +344,12 @@ class ProtonSpotEditComponent {
         const style = document.createElement('style');
         style.id = 'proton-spot-edit-styles';
         style.textContent = `
+            .pse-spots-popup{position:absolute;z-index:50;background:#22282d;color:#eef3f6;border:1px solid #53606b;border-radius:4px;padding:9px 12px;box-shadow:0 6px 22px #0009;white-space:pre;font:12px/1.65 "PingFang SC",sans-serif;font-variant-numeric:tabular-nums;max-height:260px;overflow:auto;}
+            .pse-spots-popup table{border-collapse:collapse;margin-top:6px;text-align:right;}
+            .pse-spots-popup td{padding:5px 8px;border-top:1px solid #414a50;}
+            .pse-spots-popup tr:first-child{color:#aebbca;}
+            .pse-spots-popup tr:not(:first-child):hover{background:#165879;cursor:pointer;}
+            .pse-dose-warning{position:absolute;bottom:26px;left:50%;transform:translateX(-50%);background:#362912ed;color:#ffce71;border:1px solid #87612e;padding:4px 9px;white-space:nowrap;font-size:12px;pointer-events:none;}
             .pse-mask{position:absolute;inset:0;z-index:10070;background:rgba(0,0,0,.68);display:flex;align-items:center;justify-content:center;font-family:'Microsoft YaHei','PingFang SC',sans-serif;color:#ddd;font-size:13px;}
             .pse-mask.pse-fixed{position:fixed;}
             .pse-dialog{width:min(1280px,calc(100vw - 32px));height:min(760px,calc(100vh - 32px));background:#1f1f1f;border:1px solid #3f3f3f;border-radius:6px;box-shadow:0 12px 28px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden;}
@@ -265,6 +428,7 @@ class ProtonSpotEditComponent {
         this.bindShell();
         this.mountSidebar();
         this.mountViews();
+        this.setEditTool("point");
         this.refreshSelectionUi();
         this.doseBaselineKey = this.doseStateKey();
         this.doseRefreshing = false;
@@ -311,7 +475,7 @@ class ProtonSpotEditComponent {
                         <div class="pse-layers" id="pseLayerHost"></div>
                     </div>
                 </div>
-                <div class="pse-hint">改完束斑后点「刷新剂量」，更新弹窗里的剂量和能量层参数，并去掉 MU 都为 0 的能量层。确认前主界面剂量不变。</div>
+                <div class="pse-hint">原型演示 · 刷新剂量后保留全零能量层。确认前主界面剂量不变。</div>
                 <div class="pse-footer">
                     <button type="button" class="pse-btn" data-role="cancel">取消</button>
                     <button type="button" class="pse-btn ok" data-role="confirm">确认</button>
@@ -360,6 +524,8 @@ class ProtonSpotEditComponent {
                 const beam = this.state.beams.find((b) => b.id === item.dataset.beamId);
                 if (e.target.closest('[data-role="beam-eye"]')) {
                     beam.visible = !beam.visible;
+                    if (!beam.visible && beam.id === this.selectedBeamId) this.selectedSpotIds = [];
+                    this.refreshSelectionUi();
                     this.renderBeamList();
                     this.pushSpotsToBev();
                     return;
@@ -369,13 +535,7 @@ class ProtonSpotEditComponent {
                 this.selectedSpotIds = [];
                 this.renderBeamList();
                 this.refreshEnergyLayers();
-                if (this.bevComponent) {
-                    this.bevComponent.setEnergyLayers(this.currentLayers().map((layer) => ({
-                        energy: layer.energyMeV,
-                        energyMeV: layer.energyMeV
-                    })));
-                    this.bevComponent.setEnergyLayer(this.selectedLayerIndex);
-                }
+                this.syncBevEnergyLayers();
                 this.pushSpotsToBev();
                 this.refreshSelectionUi();
             });
@@ -417,6 +577,7 @@ class ProtonSpotEditComponent {
     mountViews() {
         if (typeof CrossSectionView2DComponent !== 'undefined') {
             this.axialComponent = new CrossSectionView2DComponent('pseAxialHost', {
+                drawSpotOverlay: ctx => this.drawPatientSpots(ctx),
                 enableToolbar: true,
                 enableLayerControl: true,
                 enableDoseLayer: true,
@@ -426,7 +587,7 @@ class ProtonSpotEditComponent {
             });
             this.axialComponent.addContour('CTV1', this.ellipsePoints(256, 256, 78, 58), '#ff6b6b');
             this.axialComponent.addContour('PTV1', this.ellipsePoints(256, 256, 96, 72), '#e2c14b');
-            this.axialComponent.loadDoseData(this.buildDoseImage(1));
+            this.bindPatientView();
         }
         if (typeof ProtonBeamEyeViewComponent !== 'undefined') {
             this.bevComponent = new ProtonBeamEyeViewComponent('pseBevHost', {
@@ -443,24 +604,43 @@ class ProtonSpotEditComponent {
                     color: index === 0 ? '#FF0000' : '#00FF00',
                     mlc: 'none'
                 })),
+                onBeamSelect: id => {
+                    if (id !== this.selectedBeamId) {
+                        this.modalEl.querySelector(`[data-beam-id="${id}"]`)?.click();
+                    }
+                },
                 onSpotSelectionChange: (ids) => {
+                    const index = this.bevComponent?.selectedEnergyLayerIndex;
+                    if (index != null && index !== this.selectedLayerIndex) {
+                        this.selectedLayerIndex = index;
+                        this.energyLayerComponent?.setSelectedIndex(index);
+                        this.revealLayer();
+                    }
                     this.selectedSpotIds = ids;
+                    if (this.editTool === 'point' && ids.length === 1) {
+                        const p = this.points.find(p => p.spot.id === ids[0]);
+                        if (p) {
+                            this.showSlice(p.slice);
+                            const view = this.axialComponent;
+                            const pt = p.screen;
+                            if (pt && (pt.x < 10 || pt.x > view.canvas.width-10 || pt.y < 10 || pt.y > view.canvas.height-10)) {
+                                view.panX += view.canvas.width/2 - pt.x;
+                                view.panY += view.canvas.height/2 - pt.y;
+                            }
+                        }
+                    }
                     this.refreshSelectionUi();
                 }
             });
             setTimeout(() => {
                 if (!this.bevComponent) return;
                 this.bevComponent.resizeCanvas();
-                this.bevComponent.setEnergyLayers(this.currentLayers().map((layer) => ({
-                    energy: layer.energyMeV,
-                    energyMeV: layer.energyMeV
-                })));
-                this.bevComponent.setEnergyLayer(this.selectedLayerIndex);
+                this.syncBevEnergyLayers();
                 this.pushSpotsToBev();
-                this.syncBevEditState();
             }, 120);
         }
         this.refreshEnergyLayers(true);
+        this.revealLayer();
     }
 
     ellipsePoints(cx, cy, rx, ry) {
@@ -502,6 +682,16 @@ class ProtonSpotEditComponent {
             summary
         });
         this.energyLayerComponent.setSelectedIndex(this.selectedLayerIndex);
+        this.revealLayer();
+    }
+
+    revealLayer() {
+        const host = this.modalEl.querySelector('#pseLayerHost');
+        const row = host.querySelector('.pel-row-selected');
+        const header = host.querySelector('thead th');
+        if (!row || !header) return;
+        const covered = header.getBoundingClientRect().bottom - row.getBoundingClientRect().top;
+        if (covered > 0) host.querySelector('.proton-energy-layer-list-table-wrap').scrollTop -= covered;
     }
 
     pushSpotsToBev() {
@@ -514,6 +704,7 @@ class ProtonSpotEditComponent {
         });
         this.bevComponent.setBeamSpotsByLayer(mapped);
         this.bevComponent.selectBeam(beam.id);
+        this.syncBevEditState();
     }
 
     syncRoiVisibilityToAxial() {
@@ -528,6 +719,7 @@ class ProtonSpotEditComponent {
 
     setEditTool(tool) {
         this.editTool = tool;
+        this.modalEl.querySelector('[data-role="brush"]').disabled = tool !== 'brush';
         this.modalEl.querySelector('[data-role="tool-point"]').classList.toggle('active', tool === 'point');
         this.modalEl.querySelector('[data-role="tool-brush"]').classList.toggle('active', tool === 'brush');
         this.syncBevEditState();
@@ -547,7 +739,9 @@ class ProtonSpotEditComponent {
         if (!this.modalEl) return;
         this.modalEl.querySelector('[data-role="selected-count"]').textContent = `已选 ${this.selectedSpotIds.length} 个点`;
         const selected = this.currentSpots().filter((spot) => this.selectedSpotIds.includes(spot.id));
+        this.axialComponent?.renderAll();
         const muInput = this.modalEl.querySelector('[data-role="mu"]');
+        muInput.disabled = !selected.length;
         if (!selected.length) {
             muInput.value = '';
             return;
@@ -567,7 +761,6 @@ class ProtonSpotEditComponent {
             if (this.selectedSpotIds.includes(spot.id)) spot.mu = Number(mu.toFixed(2));
         });
         this.pushSpotsToBev();
-        this.syncBevEditState();
         this.refreshSelectionUi();
         this.syncRefreshDoseButton();
     }
@@ -611,11 +804,11 @@ class ProtonSpotEditComponent {
             </div>
         `;
         this.modalEl.querySelector('.pse-dialog').appendChild(wrap);
-        const refreshPreview = () => this.refreshLowWeightPreview(wrap);
+        const updateSummary = () => this.updateLowWeightSummary(wrap);
         wrap.querySelectorAll('[data-scope]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 wrap.querySelectorAll('[data-scope]').forEach((el) => el.classList.toggle('active', el === btn));
-                refreshPreview();
+                updateSummary();
             });
         });
         wrap.querySelector('[data-role="mode"]').addEventListener('change', (e) => {
@@ -626,14 +819,14 @@ class ProtonSpotEditComponent {
             input.max = absolute ? String(this.maxMu) : '100';
             input.value = absolute ? this.minMu.toFixed(2) : '10';
             unit.textContent = absolute ? 'MU' : '%';
-            refreshPreview();
+            updateSummary();
         });
-        wrap.querySelector('[data-role="threshold"]').addEventListener('input', refreshPreview);
+        wrap.querySelector('[data-role="threshold"]').addEventListener('input', updateSummary);
         wrap.querySelector('[data-role="threshold"]').addEventListener('blur', () => {
             const input = wrap.querySelector('[data-role="threshold"]');
             const mode = wrap.querySelector('[data-role="mode"]').value;
             if (mode === 'absolute') input.value = this.clampAbsoluteMu(input.value).toFixed(2);
-            refreshPreview();
+            updateSummary();
         });
         wrap.querySelector('[data-role="sub-close"]').addEventListener('click', () => this.closeLowWeightDialog(wrap));
         wrap.querySelector('[data-role="sub-cancel"]').addEventListener('click', () => this.closeLowWeightDialog(wrap));
@@ -643,11 +836,11 @@ class ProtonSpotEditComponent {
                 hit.spot.mu = 0;
             });
             this.closeLowWeightDialog(wrap);
+            this.refreshSelectionUi();
             this.pushSpotsToBev();
-            this.syncBevEditState();
             this.syncRefreshDoseButton();
         });
-        refreshPreview();
+        updateSummary();
     }
 
     readLowWeightForm(wrap) {
@@ -722,7 +915,7 @@ class ProtonSpotEditComponent {
         return `以每个能量层中最大束斑 MU 为 100%，删除该层内低于该层最大值 ${threshold}% 的束斑。`;
     }
 
-    refreshLowWeightPreview(wrap) {
+    updateLowWeightSummary(wrap) {
         const form = this.readLowWeightForm(wrap);
         const hits = this.collectLowWeightHits(form);
         const beam = this.currentBeam();
@@ -732,15 +925,10 @@ class ProtonSpotEditComponent {
             当前 ${beam.name} · 能量层 ${layer ? layer.index : '-'} · ${layer ? layer.energyMeV.toFixed(2) : '-'} MeV<br>
             将删除 ${hits.length} 个点
         `;
-        const previewIds = hits
-            .filter((hit) => hit.beamId === this.selectedBeamId && hit.layer.index === (layer && layer.index))
-            .map((hit) => hit.spot.id);
-        if (this.bevComponent) this.bevComponent.setPreviewRemoveSpotIds(previewIds);
     }
 
     closeLowWeightDialog(wrap) {
         if (wrap) wrap.remove();
-        if (this.bevComponent) this.bevComponent.setPreviewRemoveSpotIds([]);
     }
 
     deleteCurrentLayer() {
@@ -753,7 +941,6 @@ class ProtonSpotEditComponent {
             });
             this.selectedSpotIds = [];
             this.pushSpotsToBev();
-            this.syncBevEditState();
             this.refreshSelectionUi();
             this.syncRefreshDoseButton();
         };
@@ -770,18 +957,32 @@ class ProtonSpotEditComponent {
         run();
     }
 
-    buildDoseImage(scale) {
+    snapshotDose() {
+        // 只在刷新时记录变化。局部衰减仅用于演示，非物理剂量计算。
+        this.changes = this.points.filter(p => p.spot.mu !== p.spot.initialMu)
+            .map(p => ({x:p.x,y:p.y,slice:p.slice,delta:p.spot.mu-p.spot.initialMu}));
+    }
+
+    buildDoseImage() {
         const size = 512;
         const canvas = document.createElement('canvas');
         canvas.width = size;
         canvas.height = size;
         const ctx = canvas.getContext('2d');
         const image = ctx.createImageData(size, size);
+        const change = new Float32Array(size*size);
+        for (const p of this.changes) {
+            const dz = p.slice - this.axialComponent.currentSlice;
+            if (Math.abs(dz)>2) continue;
+            for (let y=-20;y<=20;y++) for(let x=-20;x<=20;x++) {
+                change[(256+p.y+y)*size+256+p.x+x] += p.delta*3*Math.exp(-(x*x+y*y)/95-dz*dz);
+            }
+        }
         for (let y = 0; y < size; y++) {
             for (let x = 0; x < size; x++) {
                 const dx = (x - 256) / 120;
                 const dy = (y - 256) / 90;
-                const v = Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy)) * 255 * scale;
+                const v = Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy)) * 255 + change[y*size+x];
                 const i = (y * size + x) * 4;
                 image.data[i] = v;
                 image.data[i + 1] = v * 0.4;
@@ -812,31 +1013,20 @@ class ProtonSpotEditComponent {
         if (!this.modalEl) return;
         const btn = this.modalEl.querySelector('[data-role="refresh-dose"]');
         if (!btn) return;
-        btn.disabled = this.doseRefreshing || !this.isDoseDirty();
+        const dirty = this.isDoseDirty();
+        btn.disabled = this.doseRefreshing || !dirty;
+        if (this.warning) this.warning.hidden = !dirty;
     }
 
     refreshDose() {
         if (this.doseRefreshing || !this.isDoseDirty()) return;
         this.doseRefreshing = true;
         this.syncRefreshDoseButton();
-        const currentLayerIndex = this.currentLayer() ? this.currentLayer().index : null;
-        const previousIndex = this.selectedLayerIndex;
         this.syncDisplayedLayerParams();
-        const layers = this.currentLayers();
-        if (!layers.length) {
-            this.selectedLayerIndex = 0;
-        } else {
-            const found = layers.findIndex((layer) => layer.index === currentLayerIndex);
-            this.selectedLayerIndex = found >= 0 ? found : Math.min(previousIndex, layers.length - 1);
-        }
-        this.selectedSpotIds = [];
-        const current = this.totalMu(this.state);
-        this.doseScale = this.baselineMuTotal > 0 ? Math.max(0.35, current / this.baselineMuTotal) : 1;
-        if (this.axialComponent) this.axialComponent.loadDoseData(this.buildDoseImage(this.doseScale));
+        this.snapshotDose();
+        this.showSlice(this.axialComponent.currentSlice);
         this.refreshEnergyLayers();
-        this.syncBevEnergyLayers();
         this.pushSpotsToBev();
-        this.syncBevEditState();
         this.refreshSelectionUi();
         this.doseBaselineKey = this.doseStateKey();
         this.doseRefreshing = false;
@@ -844,6 +1034,7 @@ class ProtonSpotEditComponent {
     }
 
     confirm() {
+        this.syncDisplayedLayerParams();
         const result = this.cloneState(this.state);
         this.hide();
         if (typeof this.options.onConfirm === 'function') this.options.onConfirm(result);
@@ -856,6 +1047,8 @@ class ProtonSpotEditComponent {
 
     hide() {
         if (!this.modalEl) return;
+        document.removeEventListener('keydown',this.popupKey);
+        this.bevComponent?.destroy();
         this.modalEl.remove();
         this.modalEl = null;
         this.roiComponent = null;

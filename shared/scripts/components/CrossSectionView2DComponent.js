@@ -638,6 +638,7 @@ renderToolbar() {
             this.renderBeamSpotLayer();
         }
 
+        if (this.layerVisibility.beamSpots) this.options.drawSpotOverlay?.(this.ctx);
         // 恢复上下文状态
         this.ctx.restore();
 

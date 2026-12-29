@@ -520,13 +520,13 @@
     <script src="../scripts/ProtonRtvStore.js?v=ui5"></script>
     <script src="../../shared/scripts/components/POIComponent.js?v=ui22"></script>
     <script src="../../shared/scripts/components/RegistrationComponent.js?v=ui2"></script>
-    <script src="../../shared/scripts/components/CrossSectionView2DComponent.js?v=ui9"></script>
+    <script src="../../shared/scripts/components/CrossSectionView2DComponent.js?v=ui10"></script>
     <script src="../../shared/scripts/components/CoronalView2DComponent.js?v=ui7"></script>
     <script src="../../shared/scripts/components/SagittalView2DComponent.js?v=ui7"></script>
     <script src="../scripts/ProtonView3DComponent.js?v=ui2"></script>
     <script src="../scripts/ProtonBeamEyeViewComponent.js?v=ui6"></script>
     <script src="../scripts/ProtonEnergyLayerListComponentPBS.js?v=ui3"></script>
-    <script src="../scripts/ProtonSpotEditComponent.js?v=ui11"></script>
+    <script src="../scripts/ProtonSpotEditComponent.js?v=ui12"></script>
     <script src="../scripts/ProtonBeamListComponentPBS.js?v=ui2"></script>
     <script src="../scripts/ProtonBeamOptimizationSettingsComponent.js"></script>
     <script src="../scripts/ProtonArcSettingsComponent.js"></script>
@@ -933,6 +933,7 @@
                             protonSpotEditModal = new ProtonSpotEditComponent({
                                 mountContainer: document.querySelector('.plan-optimization-content') || document.body,
                                 initialState: confirmedSpotEditState,
+                                sourceView: leftAxialViewComponent,
                                 onConfirm: (state) => {
                                     confirmedSpotEditState = state;
                                 }
