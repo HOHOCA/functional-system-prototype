@@ -920,10 +920,18 @@ class ProtonSpotEditComponent {
         const hits = this.collectLowWeightHits(form);
         const beam = this.currentBeam();
         const layer = this.currentLayer();
+        const beams = form.scope === 'all' ? this.state.beams : [beam];
+        const layerCount = beams.reduce((sum, item) => sum + (this.state.layersByBeam[item.id] || []).length, 0);
+        let scopeLabel = `${beam.name} · 共 ${layerCount} 个能量层`;
+        if (form.scope === 'layer') {
+            scopeLabel = `${beam.name} · 能量层 ${layer ? layer.index : '-'} · ${layer ? layer.energyMeV.toFixed(2) : '-'} MeV`;
+        } else if (form.scope === 'all') {
+            scopeLabel = `共 ${beams.length} 条射束 · ${layerCount} 个能量层`;
+        }
         wrap.querySelector('[data-role="low-weight-meta"]').innerHTML = `
             <div class="pse-subhint">${this.lowWeightHint(form)}</div>
-            当前 ${beam.name} · 能量层 ${layer ? layer.index : '-'} · ${layer ? layer.energyMeV.toFixed(2) : '-'} MeV<br>
-            将删除 ${hits.length} 个点
+            ${scopeLabel}<br>
+            将删除 ${hits.length} 个束斑
         `;
     }
 
