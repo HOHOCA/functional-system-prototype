@@ -79,23 +79,14 @@ class ProtonRtvGenerateComponent {
                 padding: 14px 14px 8px;
                 background: #232323;
             }
-            .prtv-toolbar{
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                margin-bottom: 8px;
+            .prtv-heading{
+                position: sticky;
+                top: 0;
+                background: #292929;
                 color: #c8c8c8;
-            }
-            .prtv-select-all{
-                border: none;
-                background: transparent;
-                color: #249BD9;
-                cursor: pointer;
                 font-size: 13px;
-                font-family: inherit;
-                padding: 0;
             }
-            .prtv-select-all:hover{ color: #33addf; }
+            .prtv-row span{ overflow-wrap: anywhere; }
             .prtv-list{
                 border: 1px solid #3d3d3d;
                 background: #1a1a1a;
@@ -104,7 +95,7 @@ class ProtonRtvGenerateComponent {
             }
             .prtv-row{
                 display: grid;
-                grid-template-columns: 28px 1fr 72px 92px;
+                grid-template-columns: 28px 1fr 84px 92px;
                 align-items: center;
                 min-height: 34px;
                 padding: 0 8px;
@@ -249,11 +240,15 @@ class ProtonRtvGenerateComponent {
                     <button type="button" class="prtv-close" data-role="close" aria-label="关闭">×</button>
                 </div>
                 <div class="prtv-body">
-                    <div class="prtv-toolbar">
-                        <span>选择射束</span>
-                        <button type="button" class="prtv-select-all" data-role="select-all">全选</button>
+                    <div class="prtv-list">
+                        <div class="prtv-row prtv-heading">
+                            <input type="checkbox" data-role="select-all" aria-label="全选射束">
+                            <span>射束名称</span>
+                            <span>等中心点</span>
+                            <span style="text-align: right">RTV 状态</span>
+                        </div>
+                        <div data-role="list"></div>
                     </div>
-                    <div class="prtv-list" data-role="list"></div>
                     <div class="prtv-warn" data-role="warn"></div>
                     <div class="prtv-hint">生成结果为 PTV 类型衍生 ROI，名称与射束对应。默认勾选未生成和需要更新的射束。</div>
                 </div>
@@ -290,15 +285,16 @@ class ProtonRtvGenerateComponent {
     refreshState() {
         const warn = this.modalEl?.querySelector('[data-role="warn"]');
         const confirmBtn = this.modalEl?.querySelector('[data-role="confirm"]');
-        const selectAllBtn = this.modalEl?.querySelector('[data-role="select-all"]');
+        const selectAll = this.modalEl?.querySelector('[data-role="select-all"]');
         const text = this.updateText(this.beams);
         if (warn) {
             warn.textContent = text;
             warn.classList.toggle('show', Boolean(text));
         }
         if (confirmBtn) confirmBtn.disabled = this.selectedIds.size === 0;
-        if (selectAllBtn) {
-            selectAllBtn.textContent = this.allBeamsSelected() ? '取消全选' : '全选';
+        if (selectAll) {
+            selectAll.checked = this.allBeamsSelected();
+            selectAll.indeterminate = this.selectedIds.size > 0 && !selectAll.checked;
         }
     }
 
